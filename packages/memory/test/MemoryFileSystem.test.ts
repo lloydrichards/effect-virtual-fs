@@ -13,6 +13,7 @@ import {
   Layer,
   Option,
   Path,
+  PathFilter,
   Result,
   Schema,
   Scope,
@@ -791,7 +792,6 @@ describe("permission parity with Node", () => {
 })
 
 describe("adapter glob compatibility", () => {
-  const dotOptions = { root: "/glob", dot: true }
   it.layer(NodeCrypto.layer)((it) => {
     it.effect("should match Unicode characters and include hidden names only when requested", () =>
       Effect.gen(function*() {
@@ -807,7 +807,7 @@ describe("adapter glob compatibility", () => {
         assert.deepStrictEqual(yield* fs.glob("**/*.ts", { root: "/glob" }), ["a.ts", "😀.ts"])
         assert.deepStrictEqual(yield* fs.glob(".*.ts", { root: "/glob" }), [".dot.ts"])
         assert.deepStrictEqual(yield* fs.glob(".hidden/*.ts", { root: "/glob" }), [".hidden/child.ts"])
-        assert.deepStrictEqual(yield* fs.glob("**/*.ts", dotOptions), [
+        assert.deepStrictEqual(yield* fs.glob(PathFilter.select("**/*.ts", { dot: true }), { root: "/glob" }), [
           ".dot.ts",
           ".hidden/child.ts",
           "a.ts",
@@ -828,9 +828,9 @@ describe("adapter glob compatibility", () => {
         )
 
         assert.deepStrictEqual(yield* fs.glob("**"), ["a", "a/child", "link", "z"])
-        assert.deepStrictEqual(yield* fs.glob("**/"), ["a", "link"])
-        assert.deepStrictEqual(yield* fs.glob("**", { exclude: ["a/"] }), ["link", "z"])
-        assert.deepStrictEqual(yield* fs.glob("**", { exclude: ["**/"] }), ["z"])
+        assert.deepStrictEqual(yield* fs.glob("**/"), ["a"])
+        assert.deepStrictEqual(yield* fs.glob(["**", "!a/"]), ["link", "z"])
+        assert.deepStrictEqual(yield* fs.glob(["**", "!**/"]), ["link", "z"])
         assert.deepStrictEqual(yield* fs.glob("**", { root: "/link" }), ["child"])
         assert.deepStrictEqual(yield* fs.glob("/a/**"), ["/a", "/a/child"])
         assert.deepStrictEqual(yield* fs.readDirectory("/", { recursive: true }), ["a", "a/child", "link", "z"])
@@ -844,7 +844,7 @@ describe("adapter glob compatibility", () => {
         assert.deepStrictEqual(yield* fs.glob("[", { root: "/patterns" }), ["["])
         assert.deepStrictEqual(yield* fs.glob("./a//b", { root: "/patterns" }), ["a/b"])
         assert.deepStrictEqual(yield* fs.glob("/patterns/["), ["/patterns/["])
-        assert.deepStrictEqual(yield* fs.glob("**", { root: "/patterns", exclude: ["["] }), ["a", "a/b"])
+        assert.deepStrictEqual(yield* fs.glob(["**", "!["], { root: "/patterns" }), ["a", "a/b"])
       }))
     it.effect("should return no matches for missing and non-directory roots", () =>
       Effect.gen(function*() {
@@ -864,7 +864,7 @@ describe("adapter glob compatibility", () => {
         )
         const fs = yield* MemoryFileSystem.bind(volume)
 
-        for (const exclude of [["excluded/"], ["**/"]]) assert.deepStrictEqual(yield* fs.glob("**", { exclude }), [])
+        for (const exclude of ["!excluded/", "!**/"]) assert.deepStrictEqual(yield* fs.glob(["**", exclude]), [])
         const observed = systemReason(yield* Effect.flip(fs.glob("**")))
         assert.deepStrictEqual([observed._tag, observed.method, observed.pathOrDescriptor, observed.description], [
           "InvalidData",
@@ -886,7 +886,7 @@ describe("adapter glob compatibility", () => {
 
         const fs = yield* MemoryFileSystem.bind(volume, { identity: { uid: 1, gid: 1, groups: [], privileged: false } })
 
-        for (const exclude of [["excluded/"], ["**/"]]) assert.deepStrictEqual(yield* fs.glob("**", { exclude }), [])
+        for (const exclude of ["!excluded/", "!**/"]) assert.deepStrictEqual(yield* fs.glob(["**", exclude]), [])
         assert.deepStrictEqual(yield* fs.glob("**"), ["excluded"])
         const named = systemReason(yield* Effect.flip(fs.glob("excluded/*")))
         assert.deepStrictEqual([named._tag, named.method, named.pathOrDescriptor], [
@@ -2127,11 +2127,11 @@ const encode = new TextEncoder()
 
 describe("filesystem adapter compatibility", () => {
   it.layer(NodeCrypto.layer)((it) => {
-    it.effect("includes hidden entries when the glob dot option is enabled", () =>
+    it.effect("includes hidden entries when the path filter enables dot matching", () =>
       Effect.gen(function*() {
         const fs = yield* MemoryFileSystem.make
         yield* fs.writeFileString("/.hidden", "x")
-        assert.deepStrictEqual(yield* fs.glob("*", { dot: true }), [".hidden", "tmp"])
+        assert.deepStrictEqual(yield* fs.glob(PathFilter.select("*", { dot: true })), [".hidden", "tmp"])
         assert.deepStrictEqual(yield* fs.glob("*"), ["tmp"])
       }))
     it.effect("rejects final links while following parent links", () =>

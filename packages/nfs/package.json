@@ -45,16 +45,16 @@
     "benchmark": "bun --bun run vitest bench --run --config ../../vitest.config.ts --project 'nfs (bench)' --pool=threads --no-file-parallelism"
   },
   "peerDependencies": {
-    "effect": "~4.1.5"
+    "effect": "~4.2.1"
   },
   "dependencies": {
     "@effect-vfs/core": "workspace:*"
   },
   "devDependencies": {
-    "@effect/platform-node-shared": "4.1.5",
-    "@effect/vitest": "4.1.5",
+    "@effect/platform-node-shared": "4.2.1",
+    "@effect/vitest": "4.2.1",
     "@repo/config-typescript": "workspace:*",
-    "effect": "4.1.5",
+    "effect": "4.2.1",
     "vitest": "^5.1.0"
   }
 }

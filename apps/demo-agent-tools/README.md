@@ -79,9 +79,8 @@ bun /absolute/path/to/effect-virtual-fs/apps/demo-agent-tools/src/codemode-mcp.t
 ```
 
 From the repository root, `bun run --filter @repo/agent-tools-demo start:codemode` starts the same server. It uses the
-pinned `@opencode/codemode@2.1.1` interpreter with the repository's Effect `4.0.0` override. No model API key is needed
-by the server. The upstream package declares Effect `4.0.1`; this example qualifies only the overridden `4.0.0`
-combination. Repeat its tests and type-check when upgrading either dependency.
+pinned `@opencode/codemode@2.2.7` interpreter and needs no model API key. The interpreter declares Effect `4.1.0`.
+The workspace tests and type-check qualify the repository override, Effect `4.2.1`. Repeat those checks when upgrading either dependency.
 
 The server exposes these MCP tools:
 
@@ -195,7 +194,8 @@ and run `bun run --cwd apps/demo-agent-tools test:packed-handoff`. The walkthrou
 Program diagnostics use `execution.ok: false` inside a successful MCP response. Expected filesystem failures appear
 inside the workspace tool's outcome. Invalid outer requests and inspection failures are MCP tool errors. A failed
 program can have partial writes; its captured result remains inspectable. Nothing is merged into the base. An
-externally interrupted execution is discarded and consumes no retained-run slot.
+externally interrupted execution is discarded and consumes no retained-run slot. Closing the server's stdin interrupts
+an active execution and shuts down the Code Mode server without a tool reply.
 
 To inspect a partial result, execute:
 

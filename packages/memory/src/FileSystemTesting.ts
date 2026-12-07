@@ -186,14 +186,11 @@ export const make: {
       watch: base.watch
     })
 
-    // TODO: (#304) Use FileSystem.make's derived glob once it preserves the errors documented in glob.ts.
-    // Derive over the decorated methods so nested traversal remains observable. Omitting
-    // readDirectoryEntries keeps that traversal on readDirectory, stat and readLink, as documented.
-    const glob = makeGlob({
-      readDirectory: fileSystem.readDirectory,
-      stat: fileSystem.stat,
-      readLink: fileSystem.readLink
-    })
+    // An unknown entry kind makes glob inspect the decorated stat and readLink methods.
+    const glob = makeGlob(
+      fileSystem,
+      (path) => Effect.map(fileSystem.readDirectory(path), (names) => names.map((name) => ({ name, type: "Unknown" })))
+    )
 
     return { fileSystem: { ...fileSystem, glob: intercept(glob, handlers.glob) }, state }
   })

@@ -29,7 +29,7 @@ sources:
   - id: research
     resource: https://github.com/lloydrichards/effect-virtual-fs/issues/30#issuecomment-6298896502
     title: Execution research, alternatives, and remaining investigation
-generated: { by: codex/okf, at: "2026-11-19T09:47:20+01:00" }
+generated: { by: codex/okf, at: "2026-12-07T21:14:02+01:00" }
 ---
 
 # Code Mode example ownership
@@ -55,7 +55,7 @@ Capture follows interpreter completion and its scoped pending-work cleanup. The 
 
 An expected filesystem failure becomes `{ ok: false, error }` inside a guest tool result. The script decides whether to handle or throw it. Interpreter completion is separate from task success: `execution.ok` can be true while its returned value contains a tool failure, and warnings or truncation require caller interpretation.[^execution]
 
-Program failure and cooperative timeout return an interpreter diagnostic and still capture completed writes. External Effect interruption propagates and skips capture and run retention. Tests verify that an interrupted execution consumes no run ID or retention slot, and that timeout captures an awaited write without exposing it to the base or next execution. A real stdio cancellation test verifies that an MCP client can cancel an execution request and then obtain a fresh run without a retained artifact.[^mcp-tests][^tests]
+Program failure and cooperative timeout return an interpreter diagnostic and still capture completed writes. External Effect interruption propagates and skips capture and run retention. Closing the Code Mode server's stdin interrupts active tool requests and closes the process without a reply for the abandoned execution. Tests verify that an interrupted execution consumes no run ID or retention slot, and that timeout captures an awaited write without exposing it to the base or next execution. A real stdio cancellation test verifies that an MCP client can cancel an execution request and then obtain a fresh run without a retained artifact.[^mcp-tests][^tests]
 
 ## Inspection and retention
 
@@ -71,7 +71,7 @@ Run IDs belong to one server instance. A restart expires the runs and conflict k
 
 ## Runtime and authority boundaries
 
-The host is TypeScript with Effect. The guest is OpenCode's JavaScript subset, not arbitrary TypeScript, Node, npm modules, or guest Effect. The example pins `@opencode/codemode@2.2.7` and Effect `4.1.4`. Test evidence applies to the pinned versions. Dependency upgrades must repeat the example's checks.[^usage]
+The host is TypeScript with Effect. The guest is OpenCode's JavaScript subset, not arbitrary TypeScript, Node, npm modules, or guest Effect. The example pins `@opencode/codemode@2.2.7` and Effect `4.2.1`. Test evidence applies to the pinned versions. Dependency upgrades must repeat the example's checks.[^usage]
 
 Application policies bound source to 8 KiB, calls including discovery to 32, cooperative execution time to five seconds, and the interpreter’s return-value/log budget to 16 KiB with a separate warning budget. The host caps failure messages at 2 KiB of UTF-8 and sets `execution.truncated` when shortening them. These are separate payload budgets, not a cap on the complete MCP response. Each overlay allows 256 KiB of content, 64 KiB per file, 128 entries, and 16 pending VFS operations. Existing text tools limit reads/writes to 64 KiB and listings to 200 entries.[^execution][^usage]
 

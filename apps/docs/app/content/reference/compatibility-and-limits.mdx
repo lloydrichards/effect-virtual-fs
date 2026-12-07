@@ -18,7 +18,7 @@ the API links for exact types and signatures.
 
 Use an ES module build. Each published package declares its supported Effect range in
 `peerDependencies.effect`. To check a specific release, run `npm view @effect-vfs/core@VERSION peerDependencies.effect` with its version.
-The current core and memory source manifests declare `~4.1.5`, and the qualification jobs use Effect `4.1.5`.
+The current core and memory source manifests declare `~4.2.1`, and the qualification jobs use Effect `4.2.1`.
 Match any `@effect/*` providers to the installed Effect version.
 
 The published manifests do not declare a minimum consumer Node.js version. See the tested configurations below.
@@ -190,18 +190,20 @@ smaller operations, so another caller can change the tree while they run.
 
 ## Glob limits
 
-Globbing belongs to the memory adapter. Patterns may be relative to the selected root or absolute.
+The memory adapter accepts Effect's `PathFilter.Input`. For example,
+`fs.glob(["**/*.ts", "!**/*.test.ts"], { root: "/src" })` lists TypeScript files under `/src` and excludes test files.
+For hidden files, pass `PathFilter.select("**/*.ts", { dot: true })` as the first argument.
+A single absolute pattern returns absolute paths. Lists and filters use root-relative patterns.
 
-The local portable implementation supports `*`, Unicode-aware `?`, `**`, character classes and ranges,
-POSIX character classes, class negation, escaping, and nested comma-list brace expansion. Expansion
-uses the upstream limits of 10,000 alternatives, a maximum expanded length of 2²² and 64 brace levels.
-It does not support extglobs, numeric brace ranges or whole-pattern negation.
+Patterns support `*`, `?`, `**`, character classes, escaping and nested brace alternatives.
+Brace expansion has limits of 10,000 alternatives, an expanded length of 2²² and 64 levels of nesting.
+A trailing slash selects directories by the entry's own type, so it skips a symlink to a directory.
+A pattern can traverse that link through an explicit segment. Recursive `**` traversal skips it.
 
-A trailing slash matches directories only. Hidden names require an explicit leading dot in the pattern
-segment through the published FileSystem interface. Symlink directories are followed through explicit
-segments, and never recursively through `**`. Results follow depth-first order with sorted entries per
-directory. Excluded directories are pruned before reading them. Unreadable wildcard-reached directories
-are skipped; named unreadable directories fail.
+Results follow depth-first order with sorted entries per directory. The walker skips unreadable directories
+found by listing and propagates read errors for directories named by the pattern. A closed VFS caller
+also reports its error. Directory reads can update access times under relatime.
+Snapshot Search has its own glob dialect and work limits.
 
 ## Snapshot decode limits
 
@@ -253,6 +255,13 @@ for the complete volume and delta settings, the measured memory cost, and the wo
 | Glob brace expansion                              | No                                              |
 
 
+## Effect 4.2 migration
+
+Use Effect 4.2.1 or a later 4.2 patch with matching platform and SQL packages. For `FileSystem.glob`,
+move exclusions into the first argument as rules prefixed with `!`. Pass `root` in the second argument.
+Move `dot` to `PathFilter.select` when including hidden entries. Nonrecursive removal of a nonempty
+directory now fails with the platform reason `DirectoryNotEmpty`. Add this case to exhaustive error handlers.
+
 ## Effect 4.1 migration
 
 Effect 4.1 replaces the `Crypto` service with `Digest` and `SecureRandom` from `effect/crypto`. Volume constructors and
@@ -260,12 +269,11 @@ layers, snapshot deltas and the NFS server now require `Digest.Digest | SecureRa
 `Crypto.Crypto`; the live image stores require only `Digest.Digest`. `NodeCrypto.layer` and `BunCrypto.layer` provide
 both, so a program that already provides one needs no change. `Digest.layerWebCrypto` and `SecureRandom.layerWebCrypto`
 provide them without a platform package. `BunServices.layer` does not include them. Provider defects remain defects.
-Effect peers are restricted to the 4.1 patch line.
+That release required the 4.1 patch line.
 
-Effect 4.1's `FileSystem.make` requires `readDirectoryEntries` and derives `glob`. The memory adapter now exposes its
-typed entry listing as `readDirectoryEntries` and keeps the local glob implementation described below, so glob results
-are unchanged. FileSystemTesting gains a `readDirectoryEntries` handler; its glob traversal still passes through the
-decorated `readDirectory`, `stat` and `readLink` handlers.
+Effect 4.1's `FileSystem.make` requires `readDirectoryEntries` and derives `glob`. The memory adapter exposes its
+typed entry listing as `readDirectoryEntries`. FileSystemTesting supports a `readDirectoryEntries` handler. Its glob
+traversal passes through the decorated `readDirectory`, `stat` and `readLink` handlers.
 
 ## Effect 4.0.5 migration
 
@@ -280,17 +288,5 @@ unchanged. Opening with noFollow rejects the final symlink while following symli
 Watch onReady runs after registration can buffer events. Access checks enforce every requested
 readable and writable permission; access without flags remains an existence check.
 
-The local glob implementation follows the pinned Effect portable algorithm. It matches Unicode
-characters, accepts absolute and normalized patterns, returns depth-first results, prunes excluded
-directories before reading them and skips unreadable directories reached through wildcards.
-Explicitly named unreadable directories still fail. Traversal performs ordinary directory reads,
-which may update access times under relatime. Snapshot Search retains its bounded contract.
-The FileSystemTesting glob handler runs once before traversal, and nested reads and stats pass
-through the decorated primitive handlers.
-
-Effect 4.0.5 does not expose portable Glob, readDirectoryEntries or lstat. The adapter's internal
-typed-entry helper returns bare names and entry kinds, including dangling symlinks, for local glob
-traversal. These are internal implementation details, not additional methods promised on Effect's
-FileSystem service. The local matcher supports the future dot option, but the published service
-interface does not yet advertise it. TODOs identify when upstream implementations can replace these
-helpers. No compatibility service or fake upstream module is introduced.
+At 4.0.5 the adapter supplied portable glob traversal and typed directory entries itself.
+The current glob behavior is described under Glob limits above.

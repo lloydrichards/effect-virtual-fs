@@ -25,8 +25,8 @@ sources:
     title: Private collected walk for recursive listings
   - id: adapter-glob
     resource: ../../packages/memory/src/internal/glob.ts
-    title: Adapter glob operation owning compilation, traversal and matching
-generated: { by: codex/okf, at: "2026-10-02T10:00:00+00:00" }
+    title: Adapter error handling around Effect glob traversal
+generated: { by: codex/okf, at: "2026-12-07T20:06:11+00:00" }
 ---
 
 # Maintain snapshot search
@@ -35,7 +35,7 @@ The [snapshot search contract](../contracts/snapshot-search.md "constrained by")
 
 ## Preserve package ownership
 
-Memory's internal `glob.ts` owns adapter glob compilation, traversal, and matching. `memoryFileSystem.ts` delegates to it. The private collected walk in `treeOperations.ts` supports recursive `readDirectory`. Preserve the adapter's collect-before-exclude error behavior, legacy UTF-16 matcher, dot rules, and final-symlink resolution options.
+Effect owns memory glob matching and traversal. Validate adapter errors and typed directory entries against the [memory adapter compatibility contract](../contracts/memory-adapter-compatibility.md). The private collected walk in `treeOperations.ts` supports recursive `readDirectory`.
 
 Core owns Unicode snapshot selection, immutable traversal, literal and native-regex content matching, and Stream/collector pairs. Keep matcher compilation internal. Define shared query/result schemas and accounting before changing traversal or scanning.
 

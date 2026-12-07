@@ -386,6 +386,47 @@ it.layer(migrated)("SQLite checkpoints", (it) => {
     }))
 })
 
+it.effect("rejects a checkpoint save after SQLite rolls back the application transaction", () =>
+  Effect.gen(function*() {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "effect-vfs-rollback-" })
+    const filename = path.join(directory, "checkpoints.sqlite")
+    const image = yield* snapshot
+
+    const failure = yield* Effect.gen(function*() {
+      const sql = yield* SqlClient
+      yield* CheckpointStore.migrate
+      yield* sql`CREATE TABLE app_rows (id INTEGER PRIMARY KEY)`
+      const store = yield* CheckpointStore.make(limits)
+
+      return yield* Effect.flip(sql.withTransaction(Effect.gen(function*() {
+        yield* sql`INSERT INTO app_rows VALUES (1)`
+        const duplicate = yield* Effect.flip(sql`INSERT OR ROLLBACK INTO app_rows VALUES (1)`)
+        assert.strictEqual(duplicate.reason._tag, "ConstraintError")
+
+        yield* store.save("after-rollback", image)
+      })))
+    }).pipe(Effect.provide(SqliteClient.layer({ filename })))
+
+    yield* Effect.gen(function*() {
+      const sql = yield* SqlClient
+      const store = yield* CheckpointStore.make(limits)
+      assert.deepStrictEqual(yield* sql`SELECT id FROM app_rows`, [])
+
+      const checkpoint = yield* Effect.match(store.load("after-rollback"), {
+        onFailure: (error) => error.code,
+        onSuccess: () => "saved"
+      })
+
+      assert.strictEqual(checkpoint, "NotFound")
+    }).pipe(Effect.provide(SqliteClient.layer({ filename })))
+
+    assert.instanceOf(failure, CheckpointError)
+    assert.strictEqual(failure.code, "Storage")
+    assert.strictEqual(failure.operation, "CheckpointStore.save")
+  }).pipe(Effect.provide([files, NodeCrypto.layer])))
+
 it.layer(platform, { excludeTestServices: true })("checkpoint process restart", (it) => {
   it.effect(
     "should restore the saved namespace without later mutations when a fresh process loads a checkpoint",

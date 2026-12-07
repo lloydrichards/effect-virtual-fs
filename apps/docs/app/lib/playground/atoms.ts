@@ -4,24 +4,15 @@ import * as Atom from "effect/reactivity/Atom"
 import * as AtomRegistry from "effect/reactivity/AtomRegistry"
 import * as AtomRpc from "effect/reactivity/AtomRpc"
 import * as RpcClient from "effect/rpc/RpcClient"
-import * as WorkerPlatform from "effect/workers/Worker"
 import { type Command, editPlayground, initialPlayground, makeWorkspaceController } from "./controller"
-import { PlaygroundError } from "./error"
 import { Mutation, type Role, WorkspaceRpc } from "./protocol"
 import { runBundle } from "./run"
+import { workspaceWorkerSpawner } from "./worker-spawner"
 
 export type { Entry, Operation } from "./controller"
 
-const workerLayer = Layer.effect(
-  WorkerPlatform.Spawner,
-  Effect.acquireRelease(
-    Effect.try({
-      try: () =>
-        new Worker(new URL("./workspace.worker.ts", import.meta.url), { type: "module", name: "Browser filesystem" }),
-      catch: PlaygroundError.fromCause
-    }),
-    (worker) => Effect.sync(() => worker.terminate())
-  ).pipe(Effect.map((worker) => () => worker))
+const workerLayer = workspaceWorkerSpawner(() =>
+  new Worker(new URL("./workspace.worker.ts", import.meta.url), { type: "module", name: "Browser filesystem" })
 )
 
 class WorkspaceClient extends AtomRpc.Service<WorkspaceClient>()("DocsWorkspaceClient", {

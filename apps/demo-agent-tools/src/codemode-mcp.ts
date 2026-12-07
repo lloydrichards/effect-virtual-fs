@@ -8,6 +8,7 @@ import { codeModeHandlers, CodeModeTools } from "./codemode.js"
 const stdio = McpServer.layerStdio({
   name: "effect-vfs-codemode",
   version: "0.0.0",
+  onStdinEnd: "interrupt",
   protocols: [McpProtocol.v2025_11_25, McpProtocol.v2025_06_18]
 }).pipe(Layer.provide(BunStdio.layer))
 

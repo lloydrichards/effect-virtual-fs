@@ -15,6 +15,8 @@ sources:
     title: Transitive engine and adapter import audit
   - resource: ../../packages/memory/src/internal/directoryEntries.ts
     title: Internal typed entry reader for portable traversal
+  - resource: ../../packages/memory/package.json
+    title: Supported Effect peer range
   - resource: ../../packages/memory/src/MemoryFileSystem.ts
     title: Public memory adapter API
   - resource: ../../packages/memory/src/internal/memoryFileSystem.ts
@@ -24,7 +26,7 @@ sources:
   - resource: ../../packages/memory/src/internal/treeOperations.ts
     title: Recursive listing and removal over the core walk and remove
   - resource: ../../packages/memory/src/internal/glob.ts
-    title: Portable glob compilation, depth-first traversal, exclusions and errors
+    title: Adapter error handling for Effect glob traversal
   - resource: ../../packages/memory/src/internal/adapterSupport.ts
     title: Named path-target options preserving bases and final-symlink policy
   - resource: ../../packages/memory/src/internal/copyOperations.ts
@@ -57,7 +59,7 @@ sources:
   - id: overlay-binding
     resource: ../../packages/memory/test/MemoryFileSystem.test.ts
     title: Overlay volume binding tests
-generated: { by: codex/okf-dream, at: 2026-11-16T22:02:33Z }
+generated: { by: codex/okf, at: "2026-12-07T20:06:11+00:00" }
 ---
 
 # Memory adapter compatibility
@@ -76,17 +78,19 @@ Seeks before the start fail with `BadArgument` without changing the cursor, and
 
 Recursive `makeDirectory`, `readDirectory`, and `remove` use the core's [recursive tree operations](../decisions/core/recursive-tree-operations.md "uses"). Recursive listings hold no directory handle and refresh no access times because the core walk writes nothing. Portable glob instead performs ordinary directory reads, which can refresh access times under relatime.
 
-The internal `glob.ts` adapts Effect's MIT-licensed portable algorithm at `5c4b648deaf19676eb81c5f7e452b5bd5c3ae344`. It preserves Unicode matching, literal malformed brackets, normalized and absolute patterns, depth-first order, exclusion before reads, and skipping unreadable wildcard-reached directories. Named unreadable directories still fail. A denied readLink probe propagates its error; it never establishes that an entry is not a symlink or permits globstar descent. Its typed-entry reader observes each entry's own kind through its reference, including dangling symlinks. FileSystemTesting derives glob over the decorated readDirectory/stat/readLink methods and preserves the explicit glob handler.
+Effect 4.2 supplies glob matching and traversal. Pass `PathFilter.Input` to `FileSystem.glob`, use negated rules for exclusions, and pass `PathFilter.select(pattern, { dot: true })` for hidden names. The optional `root` determines the start of traversal. Directory-only rules use each entry's own kind, so a symlink to a directory does not match `**/`. Explicit patterns can follow directory symlinks. Globstar does not descend through them.
 
-Effect 4.1.4's derived glob cannot yet replace this module without changing errors. Its `isMissing` treats every `BadResource` as a missing path, and `isNotLink` treats every `Unknown` readLink failure as a non-link. Replacement requires preserving closed-caller and invalid-handle failures and distinguishing unexpected readLink failures from native non-link errors, while retaining decorated traversal and the explicit glob handler. Compare the installed `effect/src/internal/glob.ts` with the adapter behavior tests before removing the local implementation.
+The memory adapter supplies typed entries, including dangling symlinks. The testing decorator derives its listing from the decorated `readDirectory`, `stat`, and `readLink` methods and preserves the explicit glob handler. Both bindings preserve closed-caller and invalid-handle failures and propagate denied or unexpected link probes. A genuine missing path or non-directory remains an empty match. A known memory non-link or native `EINVAL` allows traversal of the directory.
+
+Nonrecursive removal of a nonempty directory reports `DirectoryNotEmpty` and preserves its children.
 
 The existing fixture constructors forward execution: sync to the shared core engine; make/layer retain cooperative defaults. Public sync memory and private sync engine bindings run the shared FileSystem corpus. The adapter still returns Effects and does not certify arbitrary derived user workflows as synchronous. Native Node provider qualification remains separate.
 
 Published Effect 4.0.5 supplies bigint metadata, positioned reads, final-component noFollow and watch readiness. Positioned reads preserve the sequential cursor and accept nonnegative signed-64-bit bigint offsets, returning EOF for positions past the file without a safe-integer conversion. Closed-caller and invalid-handle failures propagate through glob rather than appearing as empty listings. Missing paths and recognized non-directory failures still produce no matches. Watch readiness runs after registration can buffer events. Access enforces every requested read/write bit. Metadata inode/device/link counts remain exact bigint values through transfer identity checks.
 
-The compatible Effect 4.0.7 line adds `FileSystem.lstat`. The adapter inspects the final link itself, including dangling links, and the testing decorator exposes an independent `lstat` handler. Effect peers are restricted to the 4.1 patch line, where `Crypto` is split into `Digest` and `SecureRandom`. In 4.1 `FileSystem.make` requires `readDirectoryEntries` and derives `glob`: the adapter supplies its typed entry listing and still replaces `glob` with its portable implementation, and the testing decorator keeps deriving glob from its decorated `readDirectory`, `stat` and `readLink`. Portable glob remains a local implementation pending its upstream replacement condition. Provider defects in digest and random operations remain defects, while filesystem and storage I/O failures retain their typed errors unless a finalizer also fails.
+The compatible Effect 4.0.7 line adds `FileSystem.lstat`. The adapter inspects the final link itself, including dangling links, and the testing decorator exposes an independent `lstat` handler. The adapter requires Effect `~4.2.1` and uses the separate `Digest` and `SecureRandom` services introduced in 4.1. Provider defects in digest and random operations remain defects, while filesystem and storage I/O failures retain their typed errors unless a finalizer also fails.
 
-The layer-based adapter suite in `packages/memory/test/FileSystemTest.ts` runs shared assertions against memory and the Effect Node adapter. `vitest.host.config.ts` runs both providers in Node, independently of the normal Bun workspace run. The historical first host qualification target was Node 24.21.0 on Ubuntu 24.04 with `@effect/platform-node-shared` 4.0.0. Current CI qualification retains that Node and operating-system target with `@effect/platform-node-shared` 4.1.4; the PR validation host job prints its runtime, operating system, architecture and adapter version. This target does not imply Windows, browser or Bun host support.
+The layer-based adapter suite in `packages/memory/test/FileSystemTest.ts` runs shared assertions against memory and the Effect Node adapter. `vitest.host.config.ts` runs both providers in Node, independently of the normal Bun workspace run. The historical first host qualification target was Node 24.21.0 on Ubuntu 24.04 with `@effect/platform-node-shared` 4.0.0. Current CI qualification retains that Node and operating-system target with `@effect/platform-node-shared` 4.2.1; the PR validation host job prints its runtime, operating system, architecture and adapter version. This target does not imply Windows, browser or Bun host support.
 
 Shared behavior covers path failures, parents, links, open flags, independent cursors, append, truncation and open-unlinked files. Scoped temporary directories and files disappear after success, failure and interruption. Derived stream and sink handles fail structured `stat` checks immediately after success, failure and interruption, before another native descriptor can be acquired. Watch delivery is established by bounded setup mutations because native registration follows asynchronous `stat`; unrelated directory events do not satisfy the file assertion. Interruption stops consumption before a sentinel mutation. A separate host fixture observes the native watcher close event immediately after interruption, while its enclosing scope remains open.
 

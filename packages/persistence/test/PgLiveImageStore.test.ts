@@ -603,6 +603,7 @@ const admissionClient = Effect.gen(function*() {
     },
     listen: () => unexpected,
     notify: () => unexpected,
+    queryTextValues: () => unexpected,
     poolStats: unexpected
   }
 

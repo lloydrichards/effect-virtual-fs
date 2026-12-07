@@ -749,13 +749,21 @@ const pausable = Effect.fnUntraced(function*(options: Vfs.VolumeOptions = {}) {
   return { caller: yield* volume.caller(), pauseNext, volume }
 })
 
+// A stat either fails at admission or waits behind the paused commit. Poll before releasing that commit.
+const admissionIsFull = Effect.fnUntraced(function*(caller: Vfs.Caller) {
+  const probe = yield* caller.stat("/").pipe(Effect.forkChild({ startImmediately: true }))
+  const exit = probe.pollUnsafe()
+
+  return exit !== undefined && Option.getOrUndefined(Exit.findErrorOption(exit))?.code === "VolumeBusy"
+})
+
 describe("change ordering", () => {
   it.layer(BunCrypto.layer)((it) => {
     it.effect(
       "should keep a queued change ahead of a watcher reacting to the change before it when mutations and watchers compete for a turn",
       () =>
         Effect.gen(function*() {
-          const { caller, pauseNext, volume } = yield* pausable()
+          const { caller, pauseNext, volume } = yield* pausable({ maxPendingOperations: 1 })
           const events = yield* volume.watch()
 
           // The watcher wakes while the first change still holds every permit, and stats what the second creates.
@@ -771,9 +779,9 @@ describe("change ordering", () => {
           yield* pause.entered
           const second = yield* caller.mkdir("/y").pipe(Effect.forkChild({ startImmediately: true }))
 
-          for (let i = 0; i < 4; i++) yield* Effect.yieldNow
-          assert.isUndefined(second.pollUnsafe())
+          const queued = yield* admissionIsFull(caller)
           yield* pause.release
+          assert.isTrue(queued, "the second mutation must be waiting before the first publishes")
           yield* Fiber.join(first)
           yield* Fiber.join(second)
           assert.isTrue(Exit.isSuccess(yield* Fiber.join(watcher)))
@@ -784,16 +792,17 @@ describe("change ordering", () => {
   it.layer(BunCrypto.layer)((it) => {
     it.effect("should pass the turn on when a waiter is interrupted", () =>
       Effect.gen(function*() {
-        const { caller, pauseNext } = yield* pausable()
+        const { caller, pauseNext } = yield* pausable({ maxPendingOperations: 2 })
         const pause = yield* pauseNext
         const first = yield* caller.mkdir("/x").pipe(Effect.forkChild({ startImmediately: true }))
         yield* pause.entered
         const abandoned = yield* caller.mkdir("/gone").pipe(Effect.forkChild({ startImmediately: true }))
         const later = yield* caller.mkdir("/z").pipe(Effect.forkChild({ startImmediately: true }))
 
-        for (let i = 0; i < 4; i++) yield* Effect.yieldNow
+        const queued = yield* admissionIsFull(caller)
         yield* Fiber.interrupt(abandoned)
         yield* pause.release
+        assert.isTrue(queued, "both waiters must be admitted before the first waiter is interrupted")
         yield* Fiber.join(first)
         yield* Fiber.join(later)
 

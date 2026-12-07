@@ -255,22 +255,5 @@ export const bindOperations = (
       readDirectoryEntries
     })
 
-    // TODO: (#304) Use FileSystem.make's derived glob once it matches this adapter's portable glob; see glob.ts.
-    return {
-      ...fileSystem,
-      glob: makeGlob({
-        readDirectory,
-        readDirectoryEntries,
-        stat: (path) =>
-          caller.stat(path).pipe(
-            Effect.mapError((error) => toPlatformError(error, "stat", path)),
-            Effect.flatMap((value) => info(value, path))
-          ),
-        readLink: (path) =>
-          caller.readLink(path).pipe(
-            Effect.flatMap((link) => textOf(link, "readLink")),
-            Effect.mapError((error) => toPlatformError(error, "readLink", path))
-          )
-      })
-    }
+    return { ...fileSystem, glob: makeGlob(fileSystem) }
   })
