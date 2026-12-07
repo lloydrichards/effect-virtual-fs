@@ -15,6 +15,7 @@ import {
   Path,
   PathFilter,
   Result,
+  Scheduler,
   Schema,
   Scope,
   Stream
@@ -793,6 +794,30 @@ describe("permission parity with Node", () => {
 
 describe("adapter glob compatibility", () => {
   it.layer(NodeCrypto.layer)((it) => {
+    it.effect("should traverse sibling directories and symlinks with a pending operation limit of one", () =>
+      Effect.gen(function*() {
+        const fs = yield* MemoryFileSystem.bind(yield* Vfs.make({ maxPendingOperations: 1 }))
+
+        for (const name of ["a", "b", "c"]) {
+          yield* fs.makeDirectory(name)
+          yield* fs.writeFileString(`${name}/file.ts`, "")
+          yield* fs.symlink("file.ts", `${name}/link.ts`)
+          yield* fs.symlink("file.ts", `${name}/other.ts`)
+        }
+
+        const matches = yield* fs.glob("**/*.ts").pipe(Effect.provideService(Scheduler.MaxOpsBeforeYield, 16))
+        assert.deepStrictEqual(matches, [
+          "a/file.ts",
+          "a/link.ts",
+          "a/other.ts",
+          "b/file.ts",
+          "b/link.ts",
+          "b/other.ts",
+          "c/file.ts",
+          "c/link.ts",
+          "c/other.ts"
+        ])
+      }))
     it.effect("should match Unicode characters and include hidden names only when requested", () =>
       Effect.gen(function*() {
         const fs = yield* MemoryFileSystem.make
