@@ -177,13 +177,36 @@ export interface Runtime {
   highestObjectNumber: bigint
   snapshotEpoch: number
   busy: boolean
-  readonly gate: Semaphore.Semaphore
+  readonly gate: ReturnType<typeof makeVolumeGate>
   readonly admission: Semaphore.Semaphore
   readonly captureReaders: Semaphore.Semaphore | undefined
   readonly time: { active: boolean; value: bigint | undefined }
   readonly readClock: () => bigint
   readonly grants: WeakMap<V.FileHandle | V.DirectoryHandle, Grant>
   readonly pending: Array<Effect.Effect<void>>
+}
+
+// A stat batch checks for other requests between references. Counting around acquisition also covers
+// waiters that arrived before the batch took the turn, and releases their count on interruption.
+const makeVolumeGate = () => {
+  const gate = Semaphore.makeUnsafe(1)
+  let requests = 0
+
+  const enter = Effect.sync(() => {
+    requests++
+  })
+
+  const leave = Effect.sync(() => {
+    requests--
+  })
+
+  return {
+    get contended() {
+      return requests > 1
+    },
+    withPermit: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      Effect.acquireUseRelease(enter, () => gate.withPermit(effect), () => leave)
+  }
 }
 
 const runtimes = new WeakMap<V.Volume, Runtime>()
@@ -2577,12 +2600,35 @@ const wrapCaller = (
       destination
     )
 
+  const statReferences = Effect.fnUntraced(function*(references: ReadonlyArray<V.ObjectReference>) {
+    const refs = Array.from(references)
+    const checked: Array<V.Metadata> = []
+
+    while (checked.length < refs.length) {
+      yield* perform(
+        "stat",
+        undefined,
+        Effect.gen(function*() {
+          const end = Math.min(checked.length + 16, refs.length)
+
+          do {
+            checked.push(yield* fs.stat(refs[checked.length]!))
+          } while (checked.length < end && !runtime.gate.contended && runtime.pending.length === 0)
+        })
+      )
+    }
+
+    return checked
+  })
+
   return {
     ...fs,
     root: perform("root", undefined, fs.root),
     lookup: (value) => perform("lookup", value, fs.lookup(value)),
     parent: (value) => perform("parent", value, fs.parent(value)),
-    stat: (value) => perform("stat", value, fs.stat(value)),
+    stat: Object.assign((value: V.TargetInput) => perform("stat", value, fs.stat(value)), {
+      references: statReferences
+    }),
     readDirectory: (value) => perform("readDirectory", value, fs.readDirectory(value)),
     readFile: (value) => perform("readFile", value, fs.readFile(value)),
     readLink: (value) => perform("readLink", value, fs.readLink(value)),
@@ -3112,7 +3158,7 @@ export const makeVolume = Effect.fnUntraced(
       highestObjectNumber: "value" in source ? BigInt(source.value.nextInode) - 1n : 1n,
       snapshotEpoch: 0,
       busy: false,
-      gate: Semaphore.makeUnsafe(1),
+      gate: makeVolumeGate(),
       admission: Semaphore.makeUnsafe(limits.maxPendingOperations + 1),
       captureReaders: Predicate.isTagged(source, "Overlay") && !owner.limits.synchronous
         ? Semaphore.makeUnsafe(Number.MAX_SAFE_INTEGER)

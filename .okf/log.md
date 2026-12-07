@@ -2,6 +2,8 @@
 
 ## 2026-12-07
 
+- Record when [memory directory listings](contracts/memory-adapter-compatibility.md) yield to queued operations during batched reference checks.
+
 - Record [checkpoint behavior](contracts/checkpoint-persistence.md) after SQLite automatically rolls back a transaction and [how the package fixture preserves hard links](contracts/tree-transfer.md) when pruning dependencies.
 
 - Add Chromium and WebKit [qualification](workflows/evidence-and-validation.md) for Playground worker replacement.

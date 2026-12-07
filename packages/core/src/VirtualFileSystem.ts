@@ -1165,7 +1165,12 @@ export interface Caller {
   /** The reference of a directory's parent; the root is its own parent. */
   readonly parent: (directory: TargetInput) => Effect.Effect<ObjectReference, FsFailure>
   /** Metadata and revision of a target. A path follows a final symbolic link unless its target says otherwise. */
-  readonly stat: (target: TargetInput) => Effect.Effect<Metadata, FsFailure>
+  readonly stat: ((target: TargetInput) => Effect.Effect<Metadata, FsFailure>) & {
+    /** Read metadata in input order. Implementations may batch checks while the volume is idle.
+     * A queued operation takes its turn before the next check. A decorated stat can omit this method.
+     */
+    readonly references?: (refs: ReadonlyArray<ObjectReference>) => Effect.Effect<ReadonlyArray<Metadata>, FsFailure>
+  }
   /** The entries of a directory with their references, and the directory's revision. */
   readonly readDirectory: (
     directory: TargetInput

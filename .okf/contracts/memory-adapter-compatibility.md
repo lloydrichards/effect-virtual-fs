@@ -5,6 +5,8 @@ description: Preserves Effect FileSystem behavior while adapting shared core vol
 status: stable
 tags: [effect, adapter, compatibility]
 sources:
+  - resource: ../../packages/core/test/Caller.test.ts
+    title: Queued namespace changes between reference checks
   - resource: ../../packages/memory/test/MemoryFileSystem.test.ts
     title: Public sync memory binding behavior
   - resource: ../../packages/memory/src/internal/fileSystemAdapter.ts
@@ -80,7 +82,7 @@ Recursive `makeDirectory`, `readDirectory`, and `remove` use the core's [recursi
 
 Effect 4.2 supplies glob matching and traversal. Pass `PathFilter.Input` to `FileSystem.glob`, use negated rules for exclusions, and pass `PathFilter.select(pattern, { dot: true })` for hidden names. The optional `root` determines the start of traversal. Directory-only rules use each entry's own kind, so a symlink to a directory does not match `**/`. Explicit patterns can follow directory symlinks. Globstar does not descend through them.
 
-Each glob call runs one directory read, stat, or link probe at a time. A single walk therefore fits the smallest pending-operation limit on an idle volume. If other callers exhaust admission, the glob propagates `Busy`.
+Each glob call runs one directory read, stat, or link probe at a time. A single walk therefore fits the smallest pending-operation limit on an idle volume. If other callers exhaust admission, the glob propagates `Busy`. Typed listings can group reference stats on an idle volume. Queued operations get a turn between reference checks, so an unlink or permission change can still cause a later check to fail. A decorated caller without batched stat support uses its own stat method for each entry. Errors follow listing order, including invalid byte names.
 
 The memory adapter supplies typed entries, including dangling symlinks. The testing decorator derives its listing from the decorated `readDirectory`, `stat`, and `readLink` methods and preserves the explicit glob handler. Both bindings preserve closed-caller and invalid-handle failures and propagate denied or unexpected link probes. A genuine missing path or non-directory remains an empty match. A known memory non-link or native `EINVAL` allows traversal of the directory.
 

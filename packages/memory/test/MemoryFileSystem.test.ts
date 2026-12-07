@@ -2225,12 +2225,14 @@ describe("filesystem adapter compatibility", () => {
         assert.strictEqual(error.reason._tag, "NotFound")
         assert.strictEqual(called, 1)
       }))
-    it.effect("should propagate a stale entry while preparing a directory listing", () =>
+    it.effect("should report a stale entry before a later invalid byte name in the same listing", () =>
       Effect.gen(function*() {
         const volume = yield* Vfs.make()
         const caller = yield* volume.caller()
         yield* caller.writeFile("/kept", encode.encode("kept"), { access: "write", create: "exclusive" })
         yield* caller.writeFile("/removed", encode.encode("removed"), { access: "write", create: "exclusive" })
+        const invalid = yield* Vfs.pathFromBytes(Uint8Array.of(47, 255))
+        yield* caller.writeFile(invalid, new Uint8Array(), { access: "write", create: "exclusive" })
 
         const fs = yield* MemoryFileSystem.bindCaller({
           ...caller,
