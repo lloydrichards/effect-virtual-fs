@@ -57,6 +57,7 @@ export const makeGlob = (
   // A walk can probe several entries in each of several directories at once.
   // Take one volume operation at a time within this call. Other callers retain normal admission.
   const gate = Semaphore.makeUnsafe(1)
+
   const { glob } = FileSystem.make({
     ...fs,
     readDirectoryEntries: (path) => gate.withPermit(Effect.mapError(readDirectoryEntries(path), protectResource)),
