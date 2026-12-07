@@ -81,6 +81,12 @@ const _invalidQuery = Search.glob(contractSnapshot, {})
 
 declare const reference: Vfs.ObjectReference
 
+const referenceStats = caller.stat.references?.([reference])
+
+export type ReferenceStats = Assert<
+  Equal<typeof referenceStats, Effect.Effect<ReadonlyArray<Vfs.Metadata>, Vfs.FsFailure> | undefined>
+>
+
 declare const file: Vfs.FileHandle
 
 const byReference = Target.Reference({ reference })

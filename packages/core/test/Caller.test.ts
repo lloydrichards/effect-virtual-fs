@@ -3270,8 +3270,8 @@ describe("call styles", () => {
   })
 })
 
-describe("recursive removal during namespace changes", () => {
-  const pauseRemoval = Effect.fnUntraced(function*() {
+describe("caller operations during namespace changes", () => {
+  const pauseCommit = Effect.fnUntraced(function*() {
     const entered = yield* Deferred.make<void>()
     const release = yield* Deferred.make<void>()
     let pause = false
@@ -3292,6 +3292,7 @@ describe("recursive removal during namespace changes", () => {
     )
 
     return {
+      volume,
       owner: yield* volume.caller(),
       entered: Deferred.await(entered),
       release: Deferred.succeed(release, undefined),
@@ -3302,9 +3303,46 @@ describe("recursive removal during namespace changes", () => {
   })
 
   it.layer(BunCrypto.layer)((it) => {
+    for (const mutation of ["unlink", "chmod"] as const) {
+      it.effect(`gives a queued ${mutation} its turn between reference stats`, () =>
+        Effect.gen(function*() {
+          const gate = yield* pauseCommit()
+          const { owner, volume } = gate
+          yield* owner.mkdir("/tenant/list", { recursive: true })
+          yield* owner.writeFile("/tenant/list/a", bytes("a"), writeOptions)
+          yield* owner.writeFile("/tenant/list/b", bytes("b"), writeOptions)
+          const guest = yield* volume.caller({ identity: GUEST })
+          const reader = mutation === "unlink" ? owner : yield* guest.withRoot("/tenant")
+          const listing = yield* reader.readDirectory(mutation === "unlink" ? "/tenant/list" : "/list")
+          const refs = listing.value.map((entry) => entry.reference)
+          const batch = reader.stat.references
+          assert.isDefined(batch)
+
+          // Queue the reader and then the writer behind a paused commit, in that order.
+          yield* gate.arm
+          const holder = yield* owner.mkdir("/hold").pipe(Effect.forkChild({ startImmediately: true }))
+          yield* gate.entered
+          const read = yield* batch(refs).pipe(Effect.result, Effect.forkChild({ startImmediately: true }))
+
+          const write = yield* (mutation === "unlink"
+            ? owner.unlink("/tenant/list/b")
+            : owner.chmod("/tenant/list", 0o744)).pipe(Effect.forkChild({ startImmediately: true }))
+
+          yield* gate.release
+          yield* Fiber.join(holder)
+          yield* Fiber.join(write)
+          const result = yield* Fiber.join(read)
+
+          assert.strictEqual(
+            Result.isFailure(result) && result.failure.code,
+            mutation === "unlink" ? "StaleReference" : "AccessDenied"
+          )
+        }))
+    }
+
     it.effect("denies recursive removal when the imported directory leaves its confined root", () =>
       Effect.gen(function*() {
-        const gate = yield* pauseRemoval()
+        const gate = yield* pauseCommit()
         const { owner } = gate
         yield* owner.mkdir("/tenant/child/work", { recursive: true })
         yield* owner.mkdir("/outside")
@@ -3332,7 +3370,7 @@ describe("recursive removal during namespace changes", () => {
 
     it.effect("preserves the original and replacement when the guarded target changes between stages", () =>
       Effect.gen(function*() {
-        const gate = yield* pauseRemoval()
+        const gate = yield* pauseCommit()
         const { owner } = gate
         yield* owner.mkdir("/work")
         yield* owner.mkdir("/replacement")
@@ -3361,7 +3399,7 @@ describe("recursive removal during namespace changes", () => {
     for (const force of [false, true]) {
       it.effect(`handles a guarded target renamed away between stages with force=${force}`, () =>
         Effect.gen(function*() {
-          const gate = yield* pauseRemoval()
+          const gate = yield* pauseCommit()
           const { owner } = gate
           yield* owner.mkdir("/work")
           yield* owner.writeFile("/work/a", Uint8Array.of(1), writeOptions)
@@ -3388,7 +3426,7 @@ describe("recursive removal during namespace changes", () => {
 
     it.effect("reports a missing listed child during forced recursive removal", () =>
       Effect.gen(function*() {
-        const gate = yield* pauseRemoval()
+        const gate = yield* pauseCommit()
         const caller = gate.owner
         yield* caller.mkdir("/work")
         yield* caller.writeFile("/work/a", Uint8Array.of(1), writeOptions)
@@ -3415,7 +3453,7 @@ describe("recursive removal during namespace changes", () => {
 
     it.effect("preserves a replacement installed after the parent directory was listed", () =>
       Effect.gen(function*() {
-        const gate = yield* pauseRemoval()
+        const gate = yield* pauseCommit()
         const caller = gate.owner
         yield* caller.mkdir("/work")
         yield* caller.writeFile("/work/a", Uint8Array.of(1), writeOptions)
