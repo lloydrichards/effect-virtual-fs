@@ -36,7 +36,7 @@ sources:
   - id: sqlite-vm-gate
     resource: ../../packages/persistence/scripts/utm-vm-crash-gate.sh
     title: Local UTM guest OS hard-stop gate
-generated: { by: codex/okf, at: "2026-11-19T10:41:33+01:00" }
+generated: { by: codex/okf, at: "2026-12-07T21:17:00+01:00" }
 ---
 
 # Evidence and validation
@@ -105,9 +105,10 @@ coverage is disposable.
 
 The docs Browser Mode suite uses Vitest's Playwright provider and a local preview of the built site. It checks prerendered
 routes with JavaScript disabled, restores and runs a Playground checkpoint, and follows the Image Tile Workshop through
-a worker handoff and PNG export. It also checks Playground timeout recovery and Workshop output across tile grids.
+a worker handoff and PNG export. Chromium covers Playground timeout recovery and Workshop output across tile grids.
+Chromium and WebKit both check that a queued write from a failed Playground worker cannot change its replacement workspace.
 Browser commands open top-level pages so navigation and cross-origin isolation use the production preview headers.
-Build with `bun run build --filter=@effect-vfs/docs` and install Chromium with `bun x playwright install chromium` from
+Build with `bun run build --filter=@effect-vfs/docs` and install both browsers with `bun x playwright install chromium webkit` from
 `apps/docs`. Run `bun run --cwd apps/docs test:browser`. The docs browser workflow runs the same suite on relevant pull requests.
 
 Demo smoke checks use the documented entry point and real package dependencies with local fixtures. The shared Bun

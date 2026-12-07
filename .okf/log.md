@@ -1,5 +1,15 @@
 # Bundle update log
 
+## 2026-12-07
+
+- Record [checkpoint behavior](contracts/checkpoint-persistence.md) after SQLite automatically rolls back a transaction and [how the package fixture preserves hard links](contracts/tree-transfer.md) when pruning dependencies.
+
+- Add Chromium and WebKit [qualification](workflows/evidence-and-validation.md) for Playground worker replacement.
+
+- Record how the [Code Mode server](architecture/codemode-example.md) handles an interrupted stdio connection.
+
+- Update the [memory adapter compatibility contract](contracts/memory-adapter-compatibility.md) for Effect 4.2 path filters, glob error propagation, and the structured nonempty-directory failure.
+
 ## 2026-11-21
 
 - Refresh NFS and Playground test citations after the suites moved. Record the public listener test organization and the current browser timeout checks.

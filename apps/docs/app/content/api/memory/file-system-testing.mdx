@@ -170,14 +170,8 @@ const handlers: FileSystemTesting.Handlers = {
 ```ts
 export type Handlers = {
   readonly glob?: (
-    pattern: string,
-    options?:
-      | {
-          readonly root?: string | undefined
-          readonly exclude?: ReadonlyArray<string> | undefined
-          readonly dot?: boolean | undefined
-        }
-      | undefined,
+    input: PathFilter.Input,
+    options?: { readonly root?: string | undefined } | undefined,
   ) => Effect.Effect<void, PlatformError.PlatformError, never>
   readonly access?: (
     path: string,

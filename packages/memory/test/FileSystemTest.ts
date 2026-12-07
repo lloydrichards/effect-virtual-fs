@@ -368,7 +368,7 @@ export const suite = <E>(
           yield* fs.writeFileString(file, "content")
 
           const error = yield* Effect.flip(fs.remove(directory))
-          assertSystemError(error, { method: "remove", pathOrDescriptor: directory })
+          assertSystemError(error, { tag: "DirectoryNotEmpty", method: "remove", pathOrDescriptor: directory })
 
           assert.strictEqual(yield* fs.readFileString(file), "content")
         }))
@@ -1607,10 +1607,9 @@ export const suite = <E>(
           yield* fs.writeFileString(`${root}/src/index.test.ts`, "export {}")
           yield* fs.writeFileString(`${root}/src/readme.md`, "readme")
 
-          const matches = (yield* fs.glob("**/*.ts", {
-            root,
-            exclude: ["**/*.test.ts"]
-          })).map((entry) => entry.replaceAll("\\", "/")).sort()
+          const matches = (yield* fs.glob(["**/*.ts", "!**/*.test.ts"], { root })).map((entry) =>
+            entry.replaceAll("\\", "/")
+          ).sort()
 
           assert.strictEqual(matches.length, 1)
           assert.isTrue(matches.some((entry) => entry.endsWith("src/index.ts")))

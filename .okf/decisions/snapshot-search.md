@@ -19,11 +19,11 @@ sources:
     title: Volume snapshots, caller authority and existing traversal contracts
   - id: adapter-glob
     resource: ../../packages/memory/src/internal/glob.ts
-    title: Existing memory adapter UTF-16 glob syntax and matching
+    title: Error handling for Effect glob on live callers
   - id: native-regexp
     resource: https://tc39.es/ecma262/multipage/text-processing.html#sec-regexp-regular-expression-objects
     title: JavaScript RegExp syntax, Unicode matching and execution
-generated: { by: codex/okf, at: 2026-10-02T08:55:40Z }
+generated: { by: codex/okf, at: "2026-12-07T20:06:11+00:00" }
 ---
 
 # Snapshot search design
@@ -102,10 +102,7 @@ relative paths unrepresentable, so prune that subtree and report one skipped sub
 counts. Invalid file and symlink names skip their entries. This is an intentional search boundary over the
 [byte-preserving namespace](../contracts/paths-and-namespace.md "constrained by").
 
-Preserve the existing memory `FileSystem.glob` UTF-16 wildcard semantics, strict conversion, sorting and errors.
-Its collected traversal currently visits excluded subtrees before exclusion, so adding pruning would change its
-observable failures. Internal orchestration cleanup and named options for the adapter's `at` helper must preserve
-that behavior. Do not silently replace its matcher with Search's Unicode code-point dialect.[^adapter-glob]
+Live memory glob uses Effect path filters and the [memory adapter compatibility contract](../contracts/memory-adapter-compatibility.md). Snapshot search retains its bounded compilation and immutable traversal.[^adapter-glob]
 
 ## Text, ranges and excerpts
 
@@ -171,6 +168,6 @@ prefix proves no completion.
 
 [^snapshot]: `image.ts` wraps immutable state and its fixture iterator copies payloads on pull, while representing later hard-link paths as links. The accepted visitor must avoid those transfer-specific costs and alias semantics.
 
-[^adapter-glob]: `internal/glob.ts` uses `string.length` and `charAt`; its current wildcard unit is UTF-16. Compatibility is an adapter responsibility.
+[^adapter-glob]: `internal/glob.ts` adapts error handling around Effect's derived filesystem glob.
 
 [^native-regexp]: The ECMAScript specification defines native matching behavior, not an interruptible or linear-time execution contract. See the retained research for the inspected Effect source precedent and rejected engine alternatives.

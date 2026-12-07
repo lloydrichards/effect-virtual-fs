@@ -8,7 +8,7 @@ import { badArgument, type PlatformError, systemError, type SystemErrorTag } fro
 const systemTags = {
   NotFound: "NotFound",
   AlreadyExists: "AlreadyExists",
-  NotEmpty: "Unknown",
+  NotEmpty: "DirectoryNotEmpty",
   NotDirectory: "BadResource",
   AccessDenied: "PermissionDenied",
   NotPermitted: "PermissionDenied",

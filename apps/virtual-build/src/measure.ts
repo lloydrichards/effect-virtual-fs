@@ -2,6 +2,7 @@ import { VirtualFileSystem as Vfs } from "@effect-vfs/core"
 import { TreeTransfer } from "@effect-vfs/memory"
 import { BunCrypto, BunRuntime, BunServices } from "@effect/platform-bun"
 import { ByteSize, Clock, Console, Effect, FileSystem, Path, Predicate, Schema, Stream } from "effect"
+import { readPackageTree } from "./packageTree.ts"
 
 const PackageManifest = Schema.fromJsonString(Schema.Struct({ version: Schema.String }))
 
@@ -38,14 +39,7 @@ const program = Effect.gen(function*() {
     const rooted = (entryPath: Vfs.PathInput) =>
       Predicate.isString(entryPath) ? entryPath === "/" ? prefix : `${prefix}${entryPath}` : entryPath
 
-    return TreeTransfer.fromFileSystem(fileSystem, path.dirname(manifestPath), {
-      unsupported: "skip",
-      onSkip: () => Effect.void
-    }).pipe(
-      // The workload excludes nested dependency trees and links; the source still walks them, then they are dropped.
-      Stream.filter((entry) =>
-        entry.kind !== "symlink" && (!Predicate.isString(entry.path) || !entry.path.split("/").includes("node_modules"))
-      ),
+    return readPackageTree(fileSystem, path.dirname(manifestPath)).pipe(
       Stream.map((entry) =>
         entry.kind === "hardLink"
           ? { ...entry, path: rooted(entry.path), target: rooted(entry.target) }

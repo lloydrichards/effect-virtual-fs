@@ -36,11 +36,11 @@ sources:
     resource: ../../packages/memory/src/internal/treeTransfer.ts
     title: Transfer limits applied after snapshot entry emission
   - id: legacy-glob
-    resource: ../../packages/memory/src/internal/glob.ts
-    title: Existing UTF-16 glob grammar and matcher
+    resource: ../../packages/memory/test/MemoryFileSystem.test.ts
+    title: Memory glob Unicode, pruning, and symlink behavior
   - id: adapter-glob
     resource: ../../packages/memory/src/internal/glob.ts
-    title: Adapter glob compilation, collected traversal, exclusions, error mapping and sorted output
+    title: Adapter error handling around Effect glob traversal
   - id: effect-regexp
     resource: https://github.com/Effect-TS/effect/blob/b5a2d4c1d62c9620a68d72b7f20248c69ef7663b/packages/effect/src/RegExp.ts#L37
     title: Effect 4 native RegExp constructor
@@ -71,7 +71,7 @@ sources:
   - id: ripgrep
     resource: https://github.com/BurntSushi/ripgrep/blob/master/GUIDE.md#automatic-filtering
     title: Ripgrep application filtering defaults
-generated: { by: codex/okf, at: "2026-10-02T10:00:00+00:00" }
+generated: { by: codex/okf, at: "2026-12-07T20:06:11+00:00" }
 ---
 
 # Snapshot search and glob evidence
@@ -90,7 +90,7 @@ Fixture traversal serializes the first name of a shared file with content and su
 
 ## Selection and Unicode
 
-The memory adapter's legacy glob compiler operates on UTF-16 code units. Core snapshot globs operate on Unicode scalar characters. These are separate contracts. Adapter glob collects traversal before exclusions and output sorting, so exclusion does not prevent the earlier visit.[^legacy-glob][^adapter-glob]
+Memory glob delegates matching and traversal to Effect. Its tests cover Unicode wildcards and pruning before a directory read. Core snapshot search owns a bounded matcher with immutable input.[^legacy-glob][^adapter-glob]
 
 Core selects filenames before inspecting payloads and checks directory preparation budgets before constructing sorted child lists. Filename tests guard payload access and exercise wide directories, Unicode matching, aliases, symlinks, exclusions, and stopped reports.[^search][^filename-tests]
 
@@ -126,9 +126,9 @@ Historical timing scripts and reports are no longer retained. This concept makes
 
 [^public-walk]: Caller walk and privileged snapshot entry contracts in `VirtualFileSystem.ts`.
 
-[^legacy-glob]: The adapter matcher uses `charAt` and UTF-16 string lengths.
+[^legacy-glob]: The memory tests distinguish one Unicode character from two and exercise excluded subtrees with unrepresentable entry names.
 
-[^adapter-glob]: Adapter glob collects its walk before exclusions and output sorting.
+[^adapter-glob]: Memory preserves typed filesystem failures across Effect glob traversal.
 
 [^search]: `search.ts` owns bounded snapshot selection and traversal.
 

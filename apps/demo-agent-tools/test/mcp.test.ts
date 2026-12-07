@@ -27,6 +27,8 @@ const ReplySchema = Schema.Struct({
   error: Schema.optionalKey(Schema.Struct({ code: Schema.Finite }))
 })
 
+const decodeReply = Schema.decodeEffect(Schema.fromJsonString(ReplySchema))
+
 type Result = typeof ResultSchema.Type
 
 type Reply = typeof ReplySchema.Type
@@ -95,7 +97,7 @@ const connect = Effect.fnUntraced(function*(protocolVersion = "2025-11-25", entr
       const line = buffer.slice(0, end)
       buffer = buffer.slice(end + 1)
       Effect.runForkWith(context)(
-        Schema.decodeEffect(Schema.fromJsonString(ReplySchema))(line).pipe(
+        decodeReply(line).pipe(
           Effect.match({
             onSuccess: (reply) => {
               if (reply.id !== undefined) waiting.get(reply.id)?.(Effect.succeed(reply))
@@ -356,6 +358,34 @@ it.live("should discard the workspace and recover when an MCP client cancels exe
     expect(fresh.runId).toMatch(/\/1$/)
     expect(fresh.execution).toMatchObject({ ok: true, value: { ok: false, error: { code: "NotFound" } } })
     expect(fresh.changes).toEqual([])
+  }))
+
+it.live("should interrupt an active Code Mode request when the client closes stdin", () =>
+  Effect.gen(function*() {
+    const { child, request, send } = yield* connect("2025-11-25", "codemode-mcp.ts")
+    let output = ""
+    child.stdout.on("data", (chunk) => {
+      output += String(chunk)
+    })
+    yield* send({
+      jsonrpc: "2.0",
+      id: 100,
+      method: "tools/call",
+      params: { name: "execute", arguments: { code: "while (true) {}" } }
+    })
+    // A later ping can complete while the execution is still pending.
+    const pong = yield* request("ping", {})
+
+    const closed = Effect.callback<number | null>((resume) => {
+      child.once("close", (code) => resume(Effect.succeed(code)))
+      child.stdin.end()
+    })
+
+    expect(yield* closed.pipe(Effect.timeout("3 seconds"))).toBe(0)
+
+    const replies = yield* Effect.forEach(output.trim().split("\n"), (line) => decodeReply(line))
+
+    expect(replies.filter((reply) => reply.id !== undefined)).toEqual([pong])
   }))
 
 it.live("should complete the packed Code Mode release handoff over MCP", () =>

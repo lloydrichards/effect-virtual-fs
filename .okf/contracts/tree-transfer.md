@@ -35,7 +35,9 @@ sources:
   - id: host-tests
     resource: ../../packages/memory/test/TreeTransfer.test.ts
     title: Host filesystem round-trip tests
-generated: { by: codex/okf, at: "2026-11-17T19:52:45+00:00" }
+  - resource: ../../apps/virtual-build/src/packageTree.ts
+    title: Package fixture excludes dependency names before transfer
+generated: { by: codex/okf, at: "2026-12-07T20:18:00+00:00" }
 ---
 
 # Tree transfer
@@ -111,7 +113,7 @@ Symbolic links are created after every other entry. With `escaping: "reject"`, t
 
 ## Composition
 
-Exclusion, merging several sources, and progress use ordinary `Stream` operators on the entry stream. A filter that removes a directory must also remove its descendants, and a hard link whose first path was removed fails `InvalidEntry` at the sink.
+Exclusion, merging several sources, and progress use ordinary `Stream` operators on the entry stream. A filter that removes a directory must also remove its descendants, and a hard link whose first path was removed fails `InvalidEntry` at the sink. The virtual build fixture omits nested `node_modules` names from the supplied host directory listings before traversal. TreeTransfer assigns file contents to the first retained alias and charges limits only for the tree it sees.
 
 ## Exclusions
 
