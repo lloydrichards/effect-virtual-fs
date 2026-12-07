@@ -259,6 +259,11 @@ for the complete volume and delta settings, the measured memory cost, and the wo
 
 Use Effect 4.2.1 or a later 4.2 patch with matching platform and SQL packages. For `FileSystem.glob`,
 move exclusions into the first argument as rules prefixed with `!`. Pass `root` in the second argument.
+To match a file named `!literal`, escape the leading `!` in the JavaScript string: `fs.glob("\\!literal")`.
+A pattern with a `..` path segment now fails with a defect. Choose a common ancestor as `root` and match
+from there. For example, to find files in `/project/shared` from `/project/src`, use
+`fs.glob("shared/*.ts", { root: "/project" })`. Matches are relative to that root.
+
 Move `dot` to `PathFilter.select` when including hidden entries. Nonrecursive removal of a nonempty
 directory now fails with the platform reason `DirectoryNotEmpty`. Add this case to exhaustive error handlers.
 

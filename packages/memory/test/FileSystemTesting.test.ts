@@ -480,7 +480,7 @@ describe("Decorated glob traversal", () => {
       }))
 
     for (const kind of ["directory", "symlink"] as const) {
-      for (const reason of ["BadArgument", "Unknown", "PermissionDenied"] as const) {
+      for (const reason of ["BadArgument", "Unknown", "PermissionDenied", "Busy"] as const) {
         it.effect(`should propagate ${reason} readLink failures on a ${kind}`, () =>
           Effect.gen(function*() {
             const fs = yield* MemoryFileSystem.make

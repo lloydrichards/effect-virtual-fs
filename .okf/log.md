@@ -8,7 +8,7 @@
 
 - Record how the [Code Mode server](architecture/codemode-example.md) handles an interrupted stdio connection.
 
-- Update the [memory adapter compatibility contract](contracts/memory-adapter-compatibility.md) for Effect 4.2 path filters, glob error propagation, and the structured nonempty-directory failure.
+- Update the [memory adapter compatibility contract](contracts/memory-adapter-compatibility.md) for Effect 4.2 path filters, admission during glob traversal, glob error propagation, and the structured nonempty-directory failure.
 
 ## 2026-11-21
 

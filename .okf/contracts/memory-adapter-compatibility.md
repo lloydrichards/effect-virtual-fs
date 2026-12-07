@@ -80,6 +80,8 @@ Recursive `makeDirectory`, `readDirectory`, and `remove` use the core's [recursi
 
 Effect 4.2 supplies glob matching and traversal. Pass `PathFilter.Input` to `FileSystem.glob`, use negated rules for exclusions, and pass `PathFilter.select(pattern, { dot: true })` for hidden names. The optional `root` determines the start of traversal. Directory-only rules use each entry's own kind, so a symlink to a directory does not match `**/`. Explicit patterns can follow directory symlinks. Globstar does not descend through them.
 
+Each glob call runs one directory read, stat, or link probe at a time. A single walk therefore fits the smallest pending-operation limit on an idle volume. If other callers exhaust admission, the glob propagates `Busy`.
+
 The memory adapter supplies typed entries, including dangling symlinks. The testing decorator derives its listing from the decorated `readDirectory`, `stat`, and `readLink` methods and preserves the explicit glob handler. Both bindings preserve closed-caller and invalid-handle failures and propagate denied or unexpected link probes. A genuine missing path or non-directory remains an empty match. A known memory non-link or native `EINVAL` allows traversal of the directory.
 
 Nonrecursive removal of a nonempty directory reports `DirectoryNotEmpty` and preserves its children.

@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as PlatformError from "effect/PlatformError"
 import * as Predicate from "effect/Predicate"
+import * as Semaphore from "effect/Semaphore"
 
 // Effect's glob skips BadResource as a missing path, and Unknown or PermissionDenied
 // from readLink as a non-link. Preserve the original failure through those catches.
@@ -51,13 +52,17 @@ const protectReadLink = (error: PlatformError.PlatformError) => {
 export const makeGlob = (
   fs: FileSystem.FileSystem,
   readDirectoryEntries = fs.readDirectoryEntries
-): FileSystem.FileSystem["glob"] => {
+): FileSystem.FileSystem["glob"] =>
+(input, options) => {
+  // A walk can probe several entries in each of several directories at once.
+  // Take one volume operation at a time within this call. Other callers retain normal admission.
+  const gate = Semaphore.makeUnsafe(1)
   const { glob } = FileSystem.make({
     ...fs,
-    readDirectoryEntries: (path) => Effect.mapError(readDirectoryEntries(path), protectResource),
-    stat: (path) => Effect.mapError(fs.stat(path), protectResource),
-    readLink: (path) => Effect.mapError(fs.readLink(path), protectReadLink)
+    readDirectoryEntries: (path) => gate.withPermit(Effect.mapError(readDirectoryEntries(path), protectResource)),
+    stat: (path) => gate.withPermit(Effect.mapError(fs.stat(path), protectResource)),
+    readLink: (path) => gate.withPermit(Effect.mapError(fs.readLink(path), protectReadLink))
   })
 
-  return (input, options) => Effect.mapError(glob(input, options), (e) => e instanceof GlobFailure ? e.original : e)
+  return Effect.mapError(glob(input, options), (e) => e instanceof GlobFailure ? e.original : e)
 }
