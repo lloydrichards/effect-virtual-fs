@@ -1,8 +1,8 @@
 /**
  * Opaque virtual filesystem snapshots and their decoding limits.
  *
- * A snapshot is the immutable value of a volume at one committed state, so
- * capturing one copies nothing. It holds the reachable namespace and metadata,
+ * A snapshot preserves one committed state. Core can reuse an unchanged capture.
+ * A fresh capture collects the reachable namespace, file contents, and metadata,
  * but excludes callers, open handles, watch subscriptions, and unlinked
  * content. Use the encoding, decoding, and restoration functions in
  * `VirtualFileSystem`.

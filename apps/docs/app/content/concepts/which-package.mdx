@@ -1,16 +1,16 @@
 # Which package should I use?
 
-Start with `@effect-vfs/memory` unless you need to control the underlying virtual volume directly. The four public
-packages can be used together.
+Start with `@effect-vfs/memory` unless you need to control the underlying virtual volume directly. All five public packages use the same core filesystem model.
 
 ## Package overview
 
-| Package                   | Choose it when you need                                                                                        | Main abstraction                            |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| `@effect-vfs/memory`      | Existing Effect code should use an isolated in-memory filesystem                                               | `FileSystem.FileSystem`                     |
-| `@effect-vfs/core`        | You need explicit volumes, callers, byte paths, permissions, fixtures, quotas, watches, snapshots, or overlays | `Volume` and `Caller`                       |
-| `@effect-vfs/persistence` | You need named SQLite checkpoints or a live volume backed by SQLite or R2                                      | `CheckpointStore` or a `LiveImageStore`     |
-| `@effect-vfs/nfs`         | Native NFSv4.1 clients need read-only access or experimental writes to a qualified live volume                | `NfsServer`                                 |
+| Package                   | Choose it when you need                                                                                        | Main abstraction                        |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| `@effect-vfs/memory`      | Existing Effect code should use an isolated in-memory filesystem                                               | `FileSystem.FileSystem`                 |
+| `@effect-vfs/core`        | You need explicit volumes, callers, byte paths, permissions, fixtures, quotas, watches, snapshots, or overlays | `Volume` and `Caller`                   |
+| `@effect-vfs/node`        | Node needs synchronous or promise APIs over an existing synchronous memory volume                              | `NodeVirtualProvider`                   |
+| `@effect-vfs/persistence` | You need named SQLite checkpoints or live-image storage in SQLite, PostgreSQL, D1, or R2                       | `CheckpointStore` or a `LiveImageStore` |
+| `@effect-vfs/nfs`         | Native NFSv4.1 clients need read-only access or experimental writes to a qualified live volume                 | `NfsServer`                             |
 
 ## Start with memory
 
@@ -44,6 +44,12 @@ filesystem code and lower-level core callers work with one shared namespace.
 Open the [`VirtualFileSystem` API reference](/api/core/virtual-file-system) for the complete core surface.
 Read [Volumes, callers, and handles](/concepts/filesystem-model) for the ownership, authority, and scope model.
 
+## Use a volume through Node
+
+Bind a core volume created with `execution: "sync"` using `NodeVirtualProvider.bind`. Applications can use the provider
+directly or mount it through `node:vfs` to route `node:fs` calls under a chosen prefix. The qualified runtime is
+Node 26.11.1 with `--experimental-vfs`. See the [Node provider API](/api/node/node-virtual-provider).
+
 ## Add persistence
 
 `@effect-vfs/persistence` stores immutable snapshots under create-only names in SQLite. Applications still own:
@@ -55,8 +61,9 @@ Read [Volumes, callers, and handles](/concepts/filesystem-model) for the ownersh
 
 Checkpoints do not save mutations automatically or provide listing, replacement, deletion, or history.
 
-For live writes, `SqliteLiveImageStore` backs `LiveVolume.open` with a dedicated SQLite database. Its current
-durability tier is `memory-only`; process-restart tests do not prove OS-crash or power-loss durability.
+For live writes, `LiveVolume.open` uses a store supplied by the application to commit each changed image.
+The SQLite, PostgreSQL, and D1 stores report `memory-only` durability. R2 defaults to the same tier.
+A qualified R2 deployment can assert `survives-power-loss`. The D1 adapter awaits hosted qualification before release.
 
 Open the [`CheckpointStore` API reference](/api/persistence/checkpoint-store) for its public service and error types.
 Follow [Save and restore SQLite checkpoints](/guides/sqlite-checkpoints) for a complete file-backed example.
@@ -69,5 +76,5 @@ Mutating NFS operations return `NFS4ERR_ROFS`; applications can still change the
 Read [Export a volume over local NFS](/guides/local-nfs) for the server setup and mount boundary.
 
 For experimental writes, the volume must report `survives-power-loss`, and the application must supply a peer and
-identity policy. The [writable R2 example](/guides/local-nfs#experimental-writable-profile) shows the bounded
+identity policy. A writable server accepts one mapped identity. The [writable R2 example](/guides/local-nfs#experimental-writable-profile) shows the bounded
 single-gateway profile and its limits.

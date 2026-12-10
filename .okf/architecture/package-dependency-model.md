@@ -8,6 +8,8 @@ sources:
   - id: preview-package
     resource: ../../packages/effect-preview/package.json
     title: Private preview package manifest
+  - resource: ../../packages/core/tsdown.config.ts
+    title: Bundled preview engine
   - id: node-package
     resource: ../../packages/node/package.json
     title: Node package manifest
@@ -23,24 +25,22 @@ sources:
   - id: nfs-package
     resource: ../../packages/nfs/package.json
     title: NFS package manifest
-generated: { by: codex/okf, at: "2026-11-17T18:57:43+01:00" }
+generated: { by: codex/okf, at: "2026-12-11T00:00:04+01:00" }
 ---
 
 # Package dependency model
 
-The dependency direction is:
+Applications can import core directly or use a package that imports it:
 
 ```text
-applications and build integrations
-├── @effect-vfs/memory ──────┐
-├── @effect-vfs/persistence ─┼──> @effect-vfs/core ──> effect
-├── @effect-vfs/nfs ─────────┤
-├── @effect-vfs/node ────────┤
-└── @effect-vfs/core ────────┘
+@effect-vfs/memory      ─┐
+@effect-vfs/node        ─┤
+@effect-vfs/nfs         ─┼──> @effect-vfs/core ──> effect (peer)
+@effect-vfs/persistence ─┘           └── bundles @effect-vfs/effect-preview at build time
 ```
 
-Core depends on the private `@effect-vfs/effect-preview` engine and Effect. Core is the runtime-neutral behavioral authority. Memory depends on core and exposes an Effect `FileSystem` adapter; persistence depends on core and owns checkpoint and live-image storage I/O; nfs depends on core and serves one volume to NFSv4.1 clients over an application-provided `SocketServer`. Node depends on core and exposes a synchronous-memory-backed Node VirtualProvider. Memory, Node, persistence, and nfs do not depend on one another. Applications provide platform layers such as storage clients or the socket server and decide how packages are composed. PostgreSQL and D1 drivers are optional peers imported only by their adapter subpaths; the root persistence entrypoint remains checkpoint-only. SQLite consumes the generic SQL service, PostgreSQL and D1 consume their native driver services, and R2 consumes its narrow capability service. Provide each client locally to its owning store before composing the application, because native SQL layers may also publish the generic SQL service. The [persistence ownership decision](../decisions/persistence-store-helpers.md "constrained by") specifies dedicated PostgreSQL clients and borrowed transport lifetimes.
+Core bundles the private `@effect-vfs/effect-preview` engine at build time. Consumers install core and its Effect peer. Core is the runtime-neutral behavioral authority. Memory depends on core and exposes an Effect `FileSystem` adapter; persistence depends on core and owns checkpoint and live-image storage I/O; nfs depends on core and serves one volume to NFSv4.1 clients over an application-provided `SocketServer`. Node depends on core and exposes a synchronous-memory-backed Node VirtualProvider. Memory, Node, persistence, and nfs do not depend on one another. Applications provide platform layers such as storage clients or the socket server and decide how packages are composed. PostgreSQL and D1 drivers are optional peers imported only by their adapter subpaths; the root persistence entrypoint remains checkpoint-only. SQLite consumes the generic SQL service, PostgreSQL and D1 consume their native driver services, and R2 consumes its narrow capability service. Provide each client locally to its owning store before composing the application, because native SQL layers may also publish the generic SQL service. The [persistence ownership decision](../decisions/persistence-store-helpers.md "constrained by") specifies dedicated PostgreSQL clients and borrowed transport lifetimes.
 
-Core must remain usable without either adapter and without host filesystem access. This direction is [established by the package boundary decision](../decisions/package-boundaries.md "implements") and extended by [named checkpoint persistence](../decisions/named-checkpoint-persistence.md "implements") and the [NFS profile ladder](../decisions/nfs/nfs-profile-ladder.md "implements"). See [system boundaries](system-boundaries.md "refined by") for responsibility ownership.
+Core must remain usable without the integration packages and without host filesystem access. This direction is [established by the package boundary decision](../decisions/package-boundaries.md "implements") and extended by [named checkpoint persistence](../decisions/named-checkpoint-persistence.md "implements") and the [NFS profile ladder](../decisions/nfs/nfs-profile-ladder.md "implements"). See [system boundaries](system-boundaries.md "refined by") for responsibility ownership.
 
 See the [package feature map](package-feature-map.md "refined by") for capability flows and adapter requirements.

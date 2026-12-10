@@ -35,7 +35,7 @@ listener is scoped, and closing its owner ends the wait normally after listener 
 Read locks are advisory between NFS clients. Direct VFS callers do not participate. Write locks return
 `NFS4ERR_ROFS` in read-only mode. Lease expiry and client revocation remove in-memory lock state.
 
-The optional `writable: true` profile is limited to one gateway owning one qualified live volume. The application
+The optional `writable: true` profile requires a network identity policy. Each writable server accepts one mapped identity, and one gateway owns the qualified live volume. The application
 must prevent another gateway from opening the same storage image; the server does not provide a distributed lease.
 Successful mutations rely on the live provider's synchronous commit guarantee. The [R2 writable test app](../../apps/demo-r2-nfs/README.md)
 shows the public API with a bounded R2 image, a trusted-client policy, mounted Debian and macOS checks, restart

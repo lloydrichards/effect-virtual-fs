@@ -1,8 +1,7 @@
 # Compatibility and limits
 
-The four published Effect Virtual FS packages implement a documented subset of POSIX filesystem behavior.
-They do not provide a mounted host filesystem, a complete POSIX implementation, or a way to intercept direct calls to
-`node:fs`.
+Effect VFS implements a documented subset of POSIX filesystem behavior. Applications can expose a volume to NFS clients
+or mount a Node provider through `node:vfs` to route `node:fs` calls under the mounted prefix.
 
 This page records the supported package format, runtime evidence, filesystem differences, and resource limits. Follow
 the API links for exact types and signatures.
@@ -13,16 +12,20 @@ the API links for exact types and signatures.
 | ------------------------- | ------------- | ------------------------------------------------------------------ |
 | `@effect-vfs/core`        | ESM only      | Runtime-neutral volumes, callers, handles, snapshots, and overlays |
 | `@effect-vfs/memory`      | ESM only      | Effect `FileSystem.FileSystem` adapter                             |
+| `@effect-vfs/node`        | ESM only      | Node VirtualProvider over a synchronous memory volume              |
 | `@effect-vfs/persistence` | ESM only      | Named SQLite checkpoints and live-image storage                    |
-| `@effect-vfs/nfs`         | ESM only      | NFSv4.1 export with guarded experimental writes                   |
+| `@effect-vfs/nfs`         | ESM only      | NFSv4.1 export with guarded experimental writes                    |
 
 Use an ES module build. Each published package declares its supported Effect range in
 `peerDependencies.effect`. To check a specific release, run `npm view @effect-vfs/core@VERSION peerDependencies.effect` with its version.
 The current core and memory source manifests declare `~4.2.1`, and the qualification jobs use Effect `4.2.1`.
 Match any `@effect/*` providers to the installed Effect version.
 
-The published manifests do not declare a minimum consumer Node.js version. See the tested configurations below.
-The SQLite provider requires Bun. Core and memory can also run on Node.js.
+The Node provider declares `engines.node >=26.11.1`. Its direct and mounted checks use Node 26.11.1 with
+`--experimental-vfs`. The other four public package manifests specify no minimum Node version.
+
+SQLite persistence uses an application-supplied SQLite `SqlClient`. The file-backed examples and qualification checks
+use the Bun driver. The live-image adapter requires a dedicated client and also uses `FileSystem`, `Path`, and `Digest`.
 
 ## Memory execution mode
 
@@ -50,7 +53,7 @@ memory-only durability.
 Sync coordination does not yield while owning state. Large paths, files, directories or subscriber sets can therefore
 block the thread. Snapshot and overlay processing can yield after immutable capture, and watch streams wait for events.
 The mode does not promise synchronous completion for arbitrary Effect programs, custom runtime hooks or community
-work outside the engine. It does not provide a native `node:fs` adapter.
+work outside the engine. The separate Node package can bind a volume created in this mode.
 
 Ordinary same-volume reentry fails with `VolumeBusy`. Scope cleanup can invalidate a handle during an active operation
 and reclaim its inode before that operation returns. Once a transition starts, installation and cleanup finish before
@@ -73,7 +76,9 @@ host-file failures on Bun 1.4.0 on macOS are recorded in [#275](https://github.c
 The Linux checks do not qualify macOS, Windows, or other runtime versions.
 
 **Browser bundling.** The memory build bundles for a browser target and executes the bundle under Node.js.
-**Browser and worker execution.** These environments are outside the supported list. CI does not run the packages there.
+**Browser and worker execution.** CI exercises the worker-backed Playground and Image Tile Workshop in Chromium.
+Chromium and WebKit both check that a replaced worker cannot change its successor’s workspace. These tests cover the
+docs applications. The table above records the package-level runtime checks.
 
 The native Node filesystem provider and SQLite persistence have separate runtime checks. The core and memory rows
 do not extend to those packages.
@@ -285,7 +290,7 @@ traversal passes through the decorated `readDirectory`, `stat` and `readLink` ha
 This migration uses published Effect 4.0.5 packages. Its crypto requirements remain
 `Crypto.Crypto`, supplied by the matching Node or Bun crypto layer. Crypto provider
 failures are defects; filesystem, storage I/O and protocol failures retain their domain errors.
-The unreleased SecureRandom and Digest service split is tracked by TODOs at the capture points.
+Effect 4.1 introduced the separate services described above.
 
 Device, inode and link-count metadata now use bigint values. Keep these values as bigints,
 including when grouping hard links. Positioned reads and readAlloc leave the sequential cursor

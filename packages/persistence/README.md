@@ -11,13 +11,14 @@ bounded local experiments, not a claim of power-loss durability.
 npm install @effect-vfs/core@latest @effect-vfs/persistence@latest
 ```
 
-For the Bun SQLite example, install the Effect providers at the package's exact peer version:
+For the Bun SQLite example, install the Effect providers within the supported Effect peer range:
 
 ```sh
 npm install "@effect/sql-sqlite-bun@$(npm view @effect-vfs/persistence peerDependencies.effect)" "@effect/platform-bun@$(npm view @effect-vfs/persistence peerDependencies.effect)"
 ```
 
-The application supplies SQLite and Crypto services and runs checkpoint migrations at startup.
+The application supplies the SQLite client and runs checkpoint migrations at startup. In this example,
+`BunCrypto.layer` provides `Digest` and `SecureRandom` for core volume construction.
 
 ## Save and restore
 

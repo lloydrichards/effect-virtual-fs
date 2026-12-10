@@ -74,8 +74,8 @@ encoded result, or one restored volume does not change the others.
 
 ## Capture and restore immutable state
 
-Read `volume.snapshot` whenever you need a new capture. A snapshot is the volume's immutable value at one committed
-state, so taking one copies nothing. It contains the reachable namespace, file contents, links, and metadata. It does
+Read `volume.snapshot` whenever you need a new capture. A snapshot preserves one committed state. Core can reuse a cached snapshot while the volume is unchanged.
+On a cache miss it walks the reachable namespace and collects its records. It contains the reachable namespace, file contents, links, and metadata. It does
 not contain callers, open handles, watch subscriptions, or unlinked files that are still held open.
 
 `encodeSnapshot` returns version 1 bytes as newline-delimited JSON: a header line naming the format and version, then

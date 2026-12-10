@@ -16,7 +16,7 @@ The packages are ESM-only, so your project must support ES modules.
 
 ## Run a filesystem program
 
-Write against Effect's `FileSystem.FileSystem` service, then provide `MemoryFileSystem.layer` when you run the program. The layer builds its own volume and requires an Effect `Crypto` service:
+Write against Effect's `FileSystem.FileSystem` service, then provide `MemoryFileSystem.layer` when you run the program. The layer builds its own volume using Effect’s `Digest` and `SecureRandom` services. `BunCrypto.layer` supplies both.
 
 {/* checked-example */}
 
