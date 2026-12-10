@@ -50,7 +50,7 @@ sources:
   - id: filesystem-testing
     resource: ../../packages/memory/src/FileSystemTesting.ts
     title: Delegating filesystem fault and spy hooks
-generated: { by: codex/okf, at: "2026-11-17T23:42:59+01:00" }
+generated: { by: codex/okf, at: "2026-12-11T00:12:29+01:00" }
 ---
 
 # Release readiness
@@ -108,6 +108,6 @@ remain separate release evidence.
 
 ## Persistence release gates
 
-Persistence has separate runtime and storage gates. Keep PostgreSQL and D1 peers optional for unrelated entrypoints, and qualify native-client composition through the existing packed consumer fixture. PostgreSQL's dedicated-client setup, receive budget and complete-owner replacement must remain explicit in release docs. Local Miniflare/workerd contracts do not replace the hosted D1 qualification and intended-deployment ownership/cancellation checks described by the [persistence ownership decision](../decisions/persistence-store-helpers.md "constrained by"). Do not release the D1 adapter until those checks are recorded; SQLite, PostgreSQL and D1 continue to report `memory-only`.
+Persistence has separate runtime and storage gates. Keep PostgreSQL and D1 peers optional for unrelated entrypoints, and qualify native-client composition through the existing packed consumer fixture. PostgreSQL's dedicated-client setup, receive budget and complete-owner replacement must remain explicit in release docs. Local Miniflare/workerd contracts do not replace the hosted D1 qualification and intended-deployment ownership/cancellation checks described by the [persistence ownership decision](../decisions/persistence-store-helpers.md "constrained by"). Persistence 0.12.0 shipped the D1 adapter. Hosted qualification is still pending. Record those checks before releasing further D1 adapter changes. SQLite, PostgreSQL and D1 continue to report `memory-only`.
 
 The supplied-client R2 API change is accepted as a breaking pre-1.0 release in 0.12.0. Migration notes must move `Options.client` into the supplied `R2LiveImageStore.Client` service. This release choice does not select v1.0 readiness for the independent Effect port or strengthen storage durability.

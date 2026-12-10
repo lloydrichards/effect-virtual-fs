@@ -80,14 +80,14 @@ sources:
   - id: d1-live-store
     resource: ../../packages/persistence/src/D1LiveImageStore.ts
     title: Implemented bounded D1 adapter
-generated: { by: codex/okf, at: "2026-11-17T18:57:43+01:00" }
+generated: { by: codex/okf, at: "2026-12-11T00:12:29+01:00" }
 ---
 
 # Effect integration choices for a Cloudflare live image store
 
 ## Current implementation
 
-The repository now uses Effect 4.1.4. R2, PostgreSQL and D1 live-image adapters are implemented alongside SQLite, with supplied-client composition recorded in the [persistence ownership decision](../decisions/persistence-store-helpers.md "constrained by"). D1's schema and commit protocol are implemented; its 1 MiB cap, primary-only binding and per-owner statement drainage are covered locally. Hosted Cloudflare qualification remains required before release. This does not supply a Durable Object owner, authenticated remote filesystem client or shared-workspace service. Those remain part of the [remote workspace investigation](cloudflare-remote-agent-filesystem.md "qualified by").
+The integrations described here used Effect 4.1.4. R2, PostgreSQL and D1 live-image adapters are implemented alongside SQLite, with supplied-client composition recorded in the [persistence ownership decision](../decisions/persistence-store-helpers.md "constrained by"). D1's schema and commit protocol are implemented; its 1 MiB cap, primary-only binding and per-owner statement drainage are covered locally. Persistence 0.12.0 shipped the D1 adapter. Hosted Cloudflare qualification remains pending. This does not supply a Durable Object owner, authenticated remote filesystem client or shared-workspace service. Those remain part of the [remote workspace investigation](cloudflare-remote-agent-filesystem.md "qualified by").
 
 ## Earlier integration survey
 

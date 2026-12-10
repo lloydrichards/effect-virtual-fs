@@ -41,7 +41,7 @@ can use a host filesystem while tests and tools use disposable in-memory state.
 - [`@effect-vfs/core`](https://www.npmjs.com/package/@effect-vfs/core) provides byte-preserving paths, explicit callers and permissions,
   shared volumes, fixtures, quotas, watches, overlays, and portable encoded snapshots.
 - [`@effect-vfs/node`](/api/node/node-virtual-provider) binds a synchronous memory volume to a Node `VirtualProvider`.
-- [`@effect-vfs/persistence`](https://www.npmjs.com/package/@effect-vfs/persistence) saves named SQLite checkpoints or backs a live volume with SQLite, PostgreSQL, or R2. The D1 adapter in this repository awaits hosted qualification before release.
+- [`@effect-vfs/persistence`](https://www.npmjs.com/package/@effect-vfs/persistence) saves named SQLite checkpoints or backs a live volume with SQLite, PostgreSQL, D1, or R2. D1 reports `memory-only` durability. Hosted D1 qualification is pending.
 - [`@effect-vfs/nfs`](https://www.npmjs.com/package/@effect-vfs/nfs) exports a live volume to NFSv4.1 clients. Local read-only access is a preview; qualified writable access is experimental.
 
 All five public packages use ES modules. The source manifests declare the Effect peer range `~4.2.1`. Check the published peer range when installing a specific release.

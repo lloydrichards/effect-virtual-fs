@@ -49,7 +49,7 @@ sources:
     title: Export modes, identity options, and durability checks
   - resource: ../../packages/persistence/src/R2Store.ts
     title: R2 client service and live-image store
-generated: { by: codex/okf, at: "2026-12-11T00:00:04+01:00" }
+generated: { by: codex/okf, at: "2026-12-11T00:12:29+01:00" }
 ---
 
 # Package feature map
@@ -213,7 +213,7 @@ Each backend supplies the same core service. `LiveVolume.open` uses one backend 
 | D1         | Primary-serving `D1Client`                                               | `memory-only`                                                                      |
 | R2         | `R2Store.Client` with an application transport or `R2S3Transport.fromS3` | `memory-only` by default. A qualified deployment can assert `survives-power-loss`. |
 
-All four stores also use Effect's `Digest` service for image validation. D1 caps images at 1 MiB and still needs hosted release qualification.
+All four stores also use Effect's `Digest` service for image validation. D1 caps images at 1 MiB and still needs hosted Cloudflare qualification.
 
 ### NFSv4.1 exports
 
