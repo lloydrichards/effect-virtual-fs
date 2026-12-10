@@ -283,7 +283,7 @@
       "name": "@effect-vfs/nfs",
       "version": "0.12.0",
       "dependencies": {
-        "@effect-vfs/core": "workspace:*",
+        "@effect-vfs/core": "^0.12.1",
       },
       "devDependencies": {
         "@effect/platform-node-shared": "4.2.1",

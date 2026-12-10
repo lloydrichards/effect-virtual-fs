@@ -1,8 +1,7 @@
 ---
 "@effect-vfs/core": minor
-"@effect-vfs/memory": patch
 ---
 
-Memory filesystem globs and typed directory listings check groups of entries faster on idle volumes. A waiting writer takes its turn between checks, so later entries reflect deletions and permission changes.
+Use the optional `caller.stat.references(refs)` method to read metadata for several object references in input order. A queued writer can run between checks, so later results can reflect its changes.
 
-Core callers expose an optional `caller.stat.references(refs)` method that returns metadata in input order.
+pr: #484
