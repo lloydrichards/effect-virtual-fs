@@ -1,6 +1,6 @@
 {
   "name": "@effect-vfs/nfs",
-  "version": "0.12.1",
+  "version": "0.13.0",
   "description": "NFSv4.1 server for one live Effect VFS volume, with guarded experimental writes.",
   "homepage": "https://github.com/lloydrichards/effect-virtual-fs#readme",
   "license": "MIT",
@@ -48,7 +48,7 @@
     "effect": "~4.2.1"
   },
   "dependencies": {
-    "@effect-vfs/core": "^0.12.1"
+    "@effect-vfs/core": "^0.13.0"
   },
   "devDependencies": {
     "@effect/platform-node-shared": "4.2.1",

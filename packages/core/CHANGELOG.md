@@ -1,5 +1,13 @@
 # @effect-vfs/core
 
+## 0.13.0
+
+### Minor Changes
+
+- [#481](https://github.com/lloydrichards/effect-virtual-fs/pull/481) [`6a65504`](https://github.com/lloydrichards/effect-virtual-fs/commit/6a6550423732acee02c9170bec02cbc9272b24ca) Thanks [@lloydrichards](https://github.com/lloydrichards)! - Upgrade `effect` to `~4.2.1` (4.2.1 or a later 4.2 patch).
+
+- [#484](https://github.com/lloydrichards/effect-virtual-fs/pull/484) [`436e486`](https://github.com/lloydrichards/effect-virtual-fs/commit/436e486cc3bd43c621221e132289621ef2cf2dac) Thanks [@lloydrichards](https://github.com/lloydrichards)! - Use the optional `caller.stat.references(refs)` method to read metadata for several object references in input order. A queued writer can run between checks, so later results can reflect its changes.
+
 ## 0.12.1
 
 ### Patch Changes
