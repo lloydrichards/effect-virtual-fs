@@ -12,7 +12,7 @@ From the repository root, install dependencies and build core if its declaration
 
 ```sh
 bun install
-bun run --filter @effect-vfs/core build
+bun run build --filter=@effect-vfs/core
 npx @mcpjam/inspector@latest
 ```
 

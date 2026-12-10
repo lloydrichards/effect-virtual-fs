@@ -1,5 +1,13 @@
 # Bundle update log
 
+## 2026-12-11
+
+- Align the [package dependency model](architecture/package-dependency-model.md), [implementation boundaries](profiles/deferred-capabilities.md), and [local NFS caller permissions](profiles/nfs/nfs-read-only-local.md) with the public guides.
+
+## 2026-12-10
+
+- Redraw the [package feature map](architecture/package-feature-map.md) as six detailed views and one connected diagram. Show how Node binds a synchronous volume, how live-image stores supply core, and which prerequisites enable writable NFS.
+
 ## 2026-12-07
 
 - Record when [memory directory listings](contracts/memory-adapter-compatibility.md) yield to queued operations during batched reference checks.

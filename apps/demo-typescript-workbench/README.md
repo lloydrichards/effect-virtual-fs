@@ -8,9 +8,8 @@ Use **Node 26.11.1** with `--experimental-vfs`. From the repository root:
 
 ```sh
 bun install
-bun run --cwd packages/core build
-bun run --cwd packages/node build
-PATH=/opt/homebrew/opt/node@26/bin:$PATH bun run --cwd apps/demo-typescript-workbench dev
+bun run build --filter=@effect-vfs/node
+bun run --cwd apps/demo-typescript-workbench dev
 ```
 
 Open [the workbench](http://127.0.0.1:4310/). Both servers bind to `127.0.0.1`. `PORT` selects the frontend port; the RPC server uses `PORT + 2` (4312 by default). All tabs share one workspace. Restarting the server loses its save point.
@@ -53,7 +52,7 @@ With Node 26.11.1 on PATH:
 bun run build --filter=@repo/typescript-workbench
 bun run --cwd apps/demo-typescript-workbench test
 bun run --cwd apps/demo-typescript-workbench type-check
-bun run --cwd apps/demo-typescript-workbench lint:effects
+bun run lint:effects -- apps/demo-typescript-workbench
 ```
 
 `test/server-smoke.test.ts` loads the built app shell and runs the starter program through the production HTTP RPC endpoint.

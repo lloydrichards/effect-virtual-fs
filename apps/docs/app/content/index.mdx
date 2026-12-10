@@ -40,7 +40,8 @@ can use a host filesystem while tests and tools use disposable in-memory state.
   `FileSystem.FileSystem` service. This is the usual starting point.
 - [`@effect-vfs/core`](https://www.npmjs.com/package/@effect-vfs/core) provides byte-preserving paths, explicit callers and permissions,
   shared volumes, fixtures, quotas, watches, overlays, and portable encoded snapshots.
-- [`@effect-vfs/persistence`](https://www.npmjs.com/package/@effect-vfs/persistence) stores named checkpoints or backs a live volume with SQLite or an experimental R2 store.
+- [`@effect-vfs/node`](/api/node/node-virtual-provider) binds a synchronous memory volume to a Node `VirtualProvider`.
+- [`@effect-vfs/persistence`](https://www.npmjs.com/package/@effect-vfs/persistence) saves named SQLite checkpoints or backs a live volume with SQLite, PostgreSQL, or R2. The D1 adapter in this repository awaits hosted qualification before release.
 - [`@effect-vfs/nfs`](https://www.npmjs.com/package/@effect-vfs/nfs) exports a live volume to NFSv4.1 clients. Local read-only access is a preview; qualified writable access is experimental.
 
-All four packages are ESM-only and declare their supported Effect version as an exact peer dependency.
+All five public packages use ES modules. The source manifests declare the Effect peer range `~4.2.1`. Check the published peer range when installing a specific release.

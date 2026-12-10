@@ -1,7 +1,7 @@
 # Effect VirtualFileSystem
 
 Use an in-memory filesystem with Effect. The packages cover the standard `FileSystem` service, direct access to a
-shared virtual volume, SQLite persistence, and NFSv4.1 exports.
+shared virtual volume, Node provider bindings, snapshot and live-image storage, and NFSv4.1 exports.
 
 ## Quick start
 
@@ -28,34 +28,18 @@ const settings = await Effect.runPromise(
 console.log(settings) // {"mode":"preview"}
 ```
 
-The program uses Effect's `FileSystem` service. `layer` provides a fresh virtual volume and requires an Effect `Crypto` service.
+The program uses Effect's `FileSystem` service. `layer` provides a fresh virtual volume and uses Effect’s `Digest` and `SecureRandom` services. `BunCrypto.layer` supplies both.
 
 ## Package overview
 
 ```mermaid
 flowchart LR
-  Preview(["Effect preview<br/>Shared engine"]) -->|powers| Core["@effect-vfs/core<br/>Volumes and state workflows"]
-  Core -->|adapts callers| Memory["@effect-vfs/memory"]
-  Core -->|binds synchronous operations| Node["@effect-vfs/node"]
-  Core -->|exports volumes| NFS["@effect-vfs/nfs"]
-  Core <-->|snapshots and live images| Persistence["@effect-vfs/persistence"]
-  Memory -->|provides FileSystem| EffectApps{{"Effect applications"}}
-  Node -->|provides VirtualProvider| NodeApps{{"Node fs consumers"}}
-  NFS -->|serves| Clients{{"NFSv4.1 clients"}}
-  classDef preview fill:#ede9fe,stroke:#7c3aed,color:#2e1065,stroke-width:3px
-  classDef core fill:#dbeafe,stroke:#2563eb,color:#172554,stroke-width:3px
-  classDef memory fill:#dcfce7,stroke:#16a34a,color:#14532d,stroke-width:3px
-  classDef node fill:#fef3c7,stroke:#b45309,color:#78350f,stroke-width:3px
-  classDef persistence fill:#fce7f3,stroke:#db2777,color:#831843,stroke-width:3px
-  classDef nfs fill:#cffafe,stroke:#0891b2,color:#164e63,stroke-width:3px
-  classDef external fill:#f1f5f9,stroke:#475569,color:#0f172a,stroke-width:2px
-  class Preview preview
-  class Core core
-  class Memory memory
-  class Node node
-  class Persistence persistence
-  class NFS nfs
-  class EffectApps,NodeApps,Clients external
+  accTitle: Package overview
+  Preview["@effect-vfs/effect-preview<br/>Filesystem engine"] --> Core["@effect-vfs/core<br/>Volumes, callers and snapshots"]
+  Core --> Memory["@effect-vfs/memory<br/>Effect FileSystem"]
+  Core --> Node["@effect-vfs/node<br/>Node VirtualProvider"]
+  Core --> Persistence["@effect-vfs/persistence<br/>Checkpoints and live images"]
+  Core --> NFS["@effect-vfs/nfs<br/>NFSv4.1 exports"]
 ```
 
 See the [detailed feature map](.okf/architecture/package-feature-map.md#detailed-feature-map) for public capabilities and integration requirements.

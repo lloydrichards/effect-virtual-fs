@@ -69,8 +69,7 @@ Construction does not mount a filesystem or install global hooks. Direct provide
 With Node 26.11.1 on `PATH`, run these commands from the repository root:
 
 ```sh
-bun run --cwd packages/core build
-bun run --cwd packages/node build
+bun run build --filter=@effect-vfs/node
 bun run --cwd packages/node type-check
 bun run --cwd packages/node test
 bun run --cwd packages/node test:consumer
@@ -123,8 +122,7 @@ stream helper methods remain unsupported; mounted `FileHandle` streams use Node'
 Build the packages, then run the mounted suite independently of the direct suite:
 
 ```sh
-bun run --cwd packages/core build
-bun run --cwd packages/node build
+bun run build --filter=@effect-vfs/node
 bun run --cwd packages/node test:mounted
 ```
 

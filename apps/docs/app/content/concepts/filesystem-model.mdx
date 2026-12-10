@@ -19,8 +19,8 @@ Consumers that use the same volume observe the same successfully completed files
 separate volumes do not. Restoring a snapshot also creates a new volume rather than replacing the state of an existing
 one.
 
-Creating a volume does not grant access by itself. Call `volume.caller()` to create an object that can perform filesystem
-operations.
+Holding a volume grants owner-level access. Its holder can capture the whole namespace, watch changes, and create
+privileged callers. Give a consumer a `Caller` when its credentials or root should limit filesystem access.
 
 ## A caller supplies context and authority
 

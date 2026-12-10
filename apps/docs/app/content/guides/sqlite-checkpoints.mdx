@@ -159,8 +159,8 @@ An interruption can arrive after SQLite commits but before the caller observes s
 handle `AlreadyExists` as an uncertain result: verify that the existing checkpoint is the one you intended instead of
 assuming that every duplicate is safe to ignore.
 
-The package does not configure SQLite busy timeouts, journaling, synchronization, or power-loss durability. Choose
-those settings according to your application's requirements.
+With `CheckpointStore`, the application chooses the SQLite busy timeout, journal mode, and synchronization settings.
+The separate [SQLite live-image store](/guides/sqlite-live-volume) configures its dedicated connection when it opens.
 
 This release does not provide checkpoint listing, replacement, deletion, history, or automatic saving. For the full
 service and error signatures, see the [`CheckpointStore` API reference](/api/persistence/checkpoint-store).

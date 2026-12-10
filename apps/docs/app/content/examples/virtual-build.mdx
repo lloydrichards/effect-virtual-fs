@@ -73,7 +73,7 @@ The worker resolves roles to VFS callers and runs the build.
 
 ## How the checkpoint reaches IndexedDB
 
-**Save checkpoint** runs an Effect Atom command. The command flushes the current edit, then requests a checkpoint through RPC. The worker takes the volume snapshot and writes it through the checkpoint store.
+**Save checkpoint** runs an Effect Atom command. The command flushes the current edit, then requests a checkpoint through RPC. The worker encodes the volume snapshot and writes it to the playground’s own SQLite-WASM table. It exports the database bytes to a single IndexedDB key, so the next save replaces the previous checkpoint. The public `CheckpointStore` uses create-only names.
 
 ```ts
 saveCheckpoint: () =>

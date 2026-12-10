@@ -28,7 +28,7 @@ npm install "@effect/platform-node-shared@$(npm view @effect-vfs/core peerDepend
 ## Create an isolated workspace
 
 A volume owns the files. A caller supplies identity, permissions, and a working directory. Scoped handles close when
-their Effect scope ends. This example gives an unprivileged caller access to one directory in a bounded volume.
+their Effect scope ends. This example makes an unprivileged caller the owner of a writable directory in a bounded volume.
 
 ```ts
 import { VirtualFileSystem as Vfs } from "@effect-vfs/core"

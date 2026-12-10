@@ -1,7 +1,7 @@
 ---
 type: Architecture
 title: Package feature map
-description: Maps preview engine capabilities, core extensions, adapters, storage, and consumers through two Mermaid views.
+description: Shows which packages own each filesystem feature and which capabilities those features use.
 status: stable
 tags: [architecture, packages, features, mermaid]
 sources:
@@ -41,162 +41,211 @@ sources:
   - id: d1-store
     resource: ../../packages/persistence/src/D1LiveImageStore.ts
     title: Primary D1 client and per-owner statement drainage
-generated: { by: codex/okf, at: "2026-11-19T10:01:30+01:00" }
+  - resource: ../../packages/core/src/SynchronousAdapter.ts
+    title: Synchronous volume binding
+  - resource: ../../packages/memory/src/TreeTransfer.ts
+    title: Tree transfer sources and sinks
+  - resource: ../../packages/nfs/src/NfsServer.ts
+    title: Export modes, identity options, and durability checks
+  - resource: ../../packages/persistence/src/R2Store.ts
+    title: R2 client service and live-image store
+generated: { by: codex/okf, at: "2026-12-11T00:00:04+01:00" }
 ---
 
 # Package feature map
 
-The preview supplies the filesystem engine used by core. Core exposes shared volumes and adds portable state workflows and adapter integration. Package colors identify public ownership. Solid arrows describe capabilities or data flow. Dashed arrows describe requirements. These arrows complement the import dependencies in the [package dependency model](package-dependency-model.md "refines").
+The arrows point from a package or capability to the features it supports. The [package dependency model](package-dependency-model.md "refines") lists the corresponding imports.
 
 ## Package overview
 
 ```mermaid
 flowchart LR
-  Preview(["Effect preview<br/>Shared engine"]) -->|powers| Core["@effect-vfs/core<br/>Volumes and state workflows"]
-  Core -->|adapts callers| Memory["@effect-vfs/memory"]
-  Core -->|binds synchronous operations| Node["@effect-vfs/node"]
-  Core -->|exports volumes| NFS["@effect-vfs/nfs"]
-  Core <-->|snapshots and live images| Persistence["@effect-vfs/persistence"]
-  Memory -->|provides FileSystem| EffectApps{{"Effect applications"}}
-  Node -->|provides VirtualProvider| NodeApps{{"Node fs consumers"}}
-  NFS -->|serves| Clients{{"NFSv4.1 clients"}}
-  classDef preview fill:#ede9fe,stroke:#7c3aed,color:#2e1065,stroke-width:3px
-  classDef core fill:#dbeafe,stroke:#2563eb,color:#172554,stroke-width:3px
-  classDef memory fill:#dcfce7,stroke:#16a34a,color:#14532d,stroke-width:3px
-  classDef node fill:#fef3c7,stroke:#b45309,color:#78350f,stroke-width:3px
-  classDef persistence fill:#fce7f3,stroke:#db2777,color:#831843,stroke-width:3px
-  classDef nfs fill:#cffafe,stroke:#0891b2,color:#164e63,stroke-width:3px
-  classDef external fill:#f1f5f9,stroke:#475569,color:#0f172a,stroke-width:2px
-  class Preview preview
-  class Core core
-  class Memory memory
-  class Node node
-  class Persistence persistence
-  class NFS nfs
-  class EffectApps,NodeApps,Clients external
+  accTitle: Package overview
+  Preview["@effect-vfs/effect-preview<br/>Filesystem engine"] --> Core["@effect-vfs/core<br/>Volumes, callers and snapshots"]
+  Core --> Memory["@effect-vfs/memory<br/>Effect FileSystem"]
+  Core --> Node["@effect-vfs/node<br/>Node VirtualProvider"]
+  Core --> Persistence["@effect-vfs/persistence<br/>Checkpoints and live images"]
+  Core --> NFS["@effect-vfs/nfs<br/>NFSv4.1 exports"]
 ```
+
+Core exposes the private preview engine through public volume and caller APIs. Applications can use core directly or add any of the four packages on the right.
 
 ## Detailed feature map
 
-Pill-shaped nodes identify Effect-provided capabilities, including the pinned preview. Rectangles identify community capabilities. Hexagons identify external consumers. Diamonds with dashed borders identify requirements. Package colors identify ownership.
+Each box names a feature or API. Follow an arrow from a capability to a feature that uses it. The enclosing group identifies the owner.
 
-Related public operations share feature nodes. Core also exposes engine capabilities through its own contracts. Transport and access are independent dimensions of an NFS export.
+[Volumes and callers](#volumes-and-callers) · [Snapshots and overlays](#snapshots-and-overlays) · [Effect FileSystem and tree transfer](#effect-filesystem-and-tree-transfer) · [Node filesystem access](#node-filesystem-access) · [Live-image storage](#live-image-storage) · [NFSv4.1 exports](#nfsv41-exports) · [Combined feature map](#combined-feature-map)
+
+### Volumes and callers
 
 ```mermaid
-flowchart TB
-  subgraph Preview["Effect preview · shared engine"]
-    Owner(["Owner · atomic state"]) -->|authorizes| Caller(["Scoped callers<br/>Identity, permissions, root and cwd"])
-    Caller -->|reads and writes| Files(["Files, directories and links<br/>Byte-preserving paths"])
-    Files -->|opens| Handles(["Scoped handles<br/>Effect and synchronous APIs"])
-    Guards(["Revision conditions<br/>Resource and work limits"]) -->|guards| Files
-    Owner <-->|captures and restores| Capture(["Capture and restore"])
+flowchart LR
+  accTitle: Volumes and callers
+  subgraph Preview["@effect-vfs/effect-preview"]
+    Owner["Volume owner"]
+    Auth["Caller authorization"]
+    Owner --> Auth
   end
   subgraph Core["@effect-vfs/core"]
-    subgraph Access["Live access"]
-      Volume["Shared volumes and callers"] -->|emits changes| Watches["Watch streams"]
-      Fixtures["Validated fixtures"] -->|seeds| Volume
-      Testing["Test layers and caller helpers"] -->|creates callers| Volume
-    end
-    subgraph State["Captured state"]
-      Snapshot["Portable snapshots<br/>Byte and stream codecs"] -->|seeds| Overlay["Overlay workspaces"]
-      Snapshot <-->|diffs and applies| Delta["Snapshot deltas<br/>Path-based three-way merge"]
-      Overlay -->|captures final state and rename lineage| RenameMerge["Rename-aware overlay merge"]
-      Snapshot -->|supplies common base| RenameMerge
-      RenameMerge -->|emits version 1 delta| Delta
-      Snapshot -->|queries| Search["Glob and content search"]
-    end
-    subgraph Integration["Integration"]
-      Sync["Synchronous adapter binding"]
-      Live["LiveVolume<br/>Image-store contract"]
-      Registry["Live-volume registry<br/>Scoped owners by canonical key"] -->|opens and retains owners| Live
-    end
-    Volume <-->|captures and restores| Snapshot
-    Volume -->|binds callers| Sync
-    Live -->|opens| Volume
+    Volume["Shared volume"]
+    Caller["Caller"]
+    Files["Files, directories and links"]
+    Handles["Scoped file handles"]
+    Watches["Watch streams"]
+    Fixtures["fromFixture"]
+    Testing["Testing.layer"]
+    Volume --> Caller
+    Caller --> Files
+    Caller --> Handles
+    Volume --> Watches
+    Volume --> Snapshot["Portable snapshot"]
+    Caller --> Watches
+    Fixtures --> Volume
+    Volume --> Testing
   end
-  Owner -->|powers| Volume
-  Capture -->|supplies state| Snapshot
-  CodeMode["Private Code Mode"] -->|merges two retained runs| RenameMerge
-  Handles -->|supplies sync APIs| Sync
-  subgraph Memory["@effect-vfs/memory"]
-    MemoryFS["MemoryFileSystem"]
-    Transfer["TreeTransfer<br/>Bounded tree imports and exports"]
-    Faults["FileSystemTesting<br/>Observe calls and inject failures"]
+  Owner --> Volume
+  Auth --> Caller
+```
+
+The preview manages file bytes, checks permissions and revision conditions, and enforces resource limits. Core uses the engine to capture and restore state. A caller works with byte-preserving paths and can confine access to a directory. The volume can watch the whole filesystem, while a caller's watch respects its root. `Testing.layer` creates a volume and caller and can seed them from a fixture.
+
+### Snapshots and overlays
+
+```mermaid
+flowchart LR
+  accTitle: Snapshots and overlays
+  subgraph Core["@effect-vfs/core"]
+    Snapshot["Portable snapshot"] --> Restore["fromSnapshot"]
+    Snapshot --> Codecs["Byte and stream codecs"]
+    Snapshot --> Search["Glob and content search"]
+    Snapshot --> Overlay["Overlay workspaces"]
+    Snapshot --> Deltas["Snapshot deltas"]
+    Deltas --> PathMerge["mergeSnapshotDeltas"]
+    Overlay -->|captures| RenameMerge["mergeOverlayCaptures"]
+    Snapshot -->|common base| RenameMerge
   end
-  Volume -->|adapts callers| MemoryFS
-  Volume <-->|imports and exports| Transfer
-  Snapshot -->|exports| Transfer
-  MemoryFS -->|provides| EffectFS(["Effect FileSystem"])
-  Transfer <-->|transfers trees| EffectFS
-  Faults -->|wraps implementations| EffectFS
+  subgraph Persistence["@effect-vfs/persistence"]
+    Checkpoint["CheckpointStore"]
+  end
+  Codecs --> Checkpoint
+```
+
+`volume.snapshot` captures the current namespace. `fromSnapshot` restores it into an independent volume. The codecs encode and decode snapshots as bytes or streams. `CheckpointStore` uses them to save and load named snapshots through a SQLite `SqlClient`.
+
+`diffSnapshots` compares two snapshots and `applySnapshotDelta` applies the result to its base. `mergeSnapshotDeltas` merges two deltas against their common base by path. For rename-aware merges, `captureOverlayForMerge` records each overlay's final state and rename history.
+
+### Effect FileSystem and tree transfer
+
+```mermaid
+flowchart LR
+  accTitle: Effect FileSystem and tree transfer
+  subgraph Core["@effect-vfs/core"]
+    Caller["Caller"]
+    Snapshot["Portable snapshot"]
+  end
+  subgraph AdapterPackage["@effect-vfs/memory · adapter"]
+    Adapter["MemoryFileSystem"]
+  end
+  subgraph Utilities["@effect-vfs/memory · utilities"]
+    Transfer["TreeTransfer"]
+    Testing["FileSystemTesting"]
+  end
+  subgraph Effect["Effect"]
+    FS["FileSystem"]
+  end
+  Caller --> Adapter
+  Adapter -->|provides| FS
+  Caller --> Transfer
+  Snapshot --> Transfer
+  FS --> Transfer
+  FS --> Testing
+```
+
+`MemoryFileSystem` provides Effect's `FileSystem` over a fresh volume, an existing volume, or a borrowed caller. `FileSystemTesting` wraps any Effect `FileSystem` to observe calls or inject failures. `TreeTransfer` reads from a caller, a snapshot, or a `FileSystem`. It writes to a caller or a `FileSystem`, or builds a new volume.
+
+### Node filesystem access
+
+```mermaid
+flowchart LR
+  accTitle: Node filesystem access
+  subgraph Core["@effect-vfs/core"]
+    Sync["Synchronous memory volume"] --> Bind["SynchronousAdapter"]
+  end
   subgraph Node["@effect-vfs/node"]
     Provider["NodeVirtualProvider"]
-    SyncRequirement{"Synchronous memory volume"} -.->|required by| Provider
   end
-  Sync -->|binds operations| Provider
-  Provider -->|implements sync and promise APIs| NodeFS{{"Node fs"}}
-  NodeFS -->|mount routing enables| Mounted{{"Callbacks, descriptors and streams<br/>CJS and ESM loading"}}
-  subgraph Persistence["@effect-vfs/persistence"]
-    Checkpoint["CheckpointStore<br/>Named SQLite snapshots"]
-    SQLite["SqliteLiveImageStore<br/>Memory-only durability"]
-    R2["R2LiveImageStore<br/>Application-qualified durability"]
-    PostgreSQL["PgLiveImageStore<br/>Memory-only durability"]
-    D1["D1LiveImageStore<br/>1 MiB cap · memory-only<br/>Hosted qualification pending"]
-    Protocol["Shared live-image protocol<br/>Generation, digest, bounds and freeze"]
-    R2Client["R2Client service<br/>Supplied transport capability"] -.->|required by| R2
-    SQLite -->|uses| Protocol
-    R2 -->|uses| Protocol
-    PostgreSQL -->|uses| Protocol
-    D1 -->|uses| Protocol
+  subgraph Runtime["Node.js"]
+    FS["Mounted node:fs"]
   end
-  Snapshot <-->|saves and loads| Checkpoint
-  Live <-->|loads and commits images| SQLite
-  Live <-->|loads and commits images| R2
-  Live <-->|loads and commits images| PostgreSQL
-  Live <-->|loads and commits images| D1
-  SqlClient(["Effect SqlClient<br/>SQLite driver"]) -.->|required by| Checkpoint
-  SqlClient -.->|dedicated client required by| SQLite
-  PgClient(["Effect PgClient<br/>Dedicated single-connection client"]) -.->|reserved by| PostgreSQL
-  D1Client(["Effect D1Client<br/>Plain primary-serving binding"]) -.->|required by| D1
-  Digest(["Effect Digest"]) -.->|required by| Protocol
-  subgraph NFS["@effect-vfs/nfs"]
-    Server["NfsServer · one volume"]
-    subgraph Profiles["Access profiles"]
-      ReadOnly["Read-only<br/>Metadata, directories, links and reads"]
-      Writable["Writable · experimental<br/>Mutations and COMMIT"]
-    end
-    subgraph Policies["Transport and identity"]
-      Local["Local read-only setup · preview"]
-      Network["Network setup · experimental<br/>AUTH_SYS mapping to callers"]
-    end
-    Durable{"Qualified storage<br/>Survives power loss"} -.->|required by| Writable
-    Server -->|offers| ReadOnly
-    Server -->|offers| Writable
-    Local -->|configures| Server
-    Network -->|configures| Server
-  end
-  Volume -->|exports| Server
-  Socket(["Effect SocketServer<br/>TCP or UNIX socket"]) -->|transports requests| Server
-  Live -.->|must meet durability requirement| Durable
-  ReadOnly -->|serves| Clients{{"NFSv4.1 clients"}}
-  Writable -->|serves| Clients
-  classDef preview fill:#ede9fe,stroke:#7c3aed,color:#2e1065,stroke-width:3px
-  classDef core fill:#dbeafe,stroke:#2563eb,color:#172554,stroke-width:3px
-  classDef memory fill:#dcfce7,stroke:#16a34a,color:#14532d,stroke-width:3px
-  classDef node fill:#fef3c7,stroke:#b45309,color:#78350f,stroke-width:3px
-  classDef persistence fill:#fce7f3,stroke:#db2777,color:#831843,stroke-width:3px
-  classDef nfs fill:#cffafe,stroke:#0891b2,color:#164e63,stroke-width:3px
-  classDef external fill:#f1f5f9,stroke:#475569,color:#0f172a,stroke-width:2px
-  classDef requirement fill:#fff7ed,stroke:#9a3412,color:#7c2d12,stroke-width:3px,stroke-dasharray:6 4
-  class Owner,Caller,Files,Handles,Guards,Capture preview
-  class Volume,Watches,Fixtures,Testing,Snapshot,Overlay,Delta,RenameMerge,Search,Sync,Live,Registry core
-  class MemoryFS,Transfer,Faults memory
-  class Provider node
-  class Checkpoint,SQLite,R2,PostgreSQL,D1,Protocol,R2Client persistence
-  class Server,ReadOnly,Writable,Local,Network nfs
-  class CodeMode,EffectFS,NodeFS,Mounted,Socket,Clients,SqlClient,PgClient,D1Client,Digest external
-  class SyncRequirement,Durable requirement
+  Bind --> Provider
+  Provider --> FS
 ```
+
+`NodeVirtualProvider.bind` uses `SynchronousAdapter.bind` to expose synchronous and promise APIs over the same memory volume. Applications can also mount the provider through the experimental `node:vfs` module. Node supplies mounted callbacks, file descriptors, streams, and module loading. See the [mounted Node contract](../contracts/node-mounted.md).
+
+### Live-image storage
+
+```mermaid
+flowchart LR
+  accTitle: Live-image storage
+  subgraph Persistence["@effect-vfs/persistence"]
+    SQLite["SqliteLiveImageStore"]
+    Pg["PgLiveImageStore"]
+    D1["D1LiveImageStore"]
+    R2["R2Store"]
+  end
+  subgraph Core["@effect-vfs/core"]
+    Store["LiveImageStore"] --> Open["LiveVolume.open"]
+    Open --> Registry["Keyed volume registry"]
+  end
+  SQLite --> Store
+  Pg --> Store
+  D1 --> Store
+  R2 --> Store
+```
+
+Each backend supplies the same core service. `LiveVolume.open` uses one backend to load a volume and commit each changed image before publishing the mutation. `LiveVolume.makeRegistry` shares the opened volume by key.
+
+| Backend    | Application-supplied services                                            | Durability                                                                         |
+| ---------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| SQLite     | Dedicated SQLite `SqlClient`, `FileSystem`, and `Path`                   | `memory-only`                                                                      |
+| PostgreSQL | Dedicated single-connection `PgClient`                                   | `memory-only`                                                                      |
+| D1         | Primary-serving `D1Client`                                               | `memory-only`                                                                      |
+| R2         | `R2Store.Client` with an application transport or `R2S3Transport.fromS3` | `memory-only` by default. A qualified deployment can assert `survives-power-loss`. |
+
+All four stores also use Effect's `Digest` service for image validation. D1 caps images at 1 MiB and still needs hosted release qualification.
+
+### NFSv4.1 exports
+
+```mermaid
+flowchart LR
+  accTitle: NFSv4.1 exports
+  subgraph Effect["Effect"]
+    Socket["SocketServer"]
+  end
+  subgraph App["Application"]
+    Network["Peer resolver and identity policy"]
+  end
+  subgraph Core["@effect-vfs/core"]
+    Volume["Shared volume"]
+    Durability["Power-loss durability"]
+  end
+  subgraph NFS["@effect-vfs/nfs"]
+    Server["NfsServer"]
+    Local["Local read-only export"]
+    Remote["Networked export"]
+    Writable["Writable export"]
+    Server --> Local
+    Server --> Remote
+    Remote --> Writable
+  end
+  Volume --> Server
+  Socket --> Server
+  Network --> Remote
+  Durability --> Writable
+```
+
+Each server exports one volume. In the local preview profile, a supplied caller serves reads over loopback TCP or a UNIX socket. Networked exports are experimental and read-only by default. A writable server accepts one mapped identity. It requires one gateway per image and a volume that reports at least `survives-power-loss`.
 
 ## Merge boundaries
 
@@ -204,10 +253,107 @@ Core owns the [rename-aware merge](../research/overlay-rename-merge.md). Its inp
 
 ## Integration qualifications
 
-Node requires synchronous memory execution. All four live-image stores commit whole images before core publishes a mutation and use the same ownership and validation protocol. Applications supply each store's client through Effect layers. SQLite, PostgreSQL and D1 report `memory-only`; writable NFS requires at least `survives-power-loss`. Only an explicitly qualified R2 deployment may assert that stronger tier, with one gateway per image.
+All four live-image stores use the same ownership and image-validation protocol. Closing a PostgreSQL store releases its connection reservation. To replace the owner, close the old client and build a fresh composition. D1 and R2 clients can serve distinct image keys while each store keeps its own ownership state. D1 drains pending statements before handoff.
 
-Each PostgreSQL owner needs its own dedicated single-connection client. Closing a store releases its reservation; replacement must also close the old client and build a fresh composition. D1 and R2 clients may be shared across distinct image keys, while each store keeps independent ownership state. D1 owner closure drains its pending native statements before handoff. Local workerd checks do not complete hosted D1 release qualification.
-
-The registry shares complete owners within one process by canonical key; it does not coordinate independent processes or Workers. The [persistence ownership decision](../decisions/persistence-store-helpers.md "constrained by") owns the client, cancellation and schema rules. The [registry contract](../contracts/live-volume-registry.md "refined by") owns scope sharing and shutdown order.
+The registry shares owners by canonical key within one process. Applications coordinate ownership across processes and Workers. The [persistence ownership decision](../decisions/persistence-store-helpers.md "constrained by") covers clients, cancellation, and schemas. The [registry contract](../contracts/live-volume-registry.md "refined by") covers scope sharing and shutdown order.
 
 The [system boundaries](system-boundaries.md "constrained by") describe responsibility ownership. The [implemented filesystem profile](../profiles/implemented-filesystem.md "refined by") records supported behavior and limits. The checked-in preview manifest identifies the upstream revision represented by the engine nodes.
+
+## Combined feature map
+
+Follow any arrow from a capability to the feature it supports. The shared volume connects storage to live access, and its portable snapshot connects that access to search, overlays, checkpoints, and tree transfer.
+
+```mermaid
+flowchart LR
+  accTitle: Combined Effect VFS feature map
+  accDescr: Features grouped by owner, from the preview engine and live-image stores through core volumes, callers, and snapshots to the Effect, Node.js, and NFS integrations.
+
+  subgraph Preview["@effect-vfs/effect-preview"]
+    Owner["Volume owner"] --> Auth["Caller authorization"]
+  end
+  subgraph Backends["@effect-vfs/persistence · live images"]
+    SQLite["SqliteLiveImageStore"]
+    Pg["PgLiveImageStore"]
+    D1["D1LiveImageStore"]
+    R2["R2Store"]
+  end
+  subgraph Storage["@effect-vfs/core · live images"]
+    Store["LiveImageStore"] --> Open["LiveVolume.open"]
+    Open --> Registry["Keyed volume registry"]
+  end
+  subgraph Access["@effect-vfs/core · live access"]
+    Fixtures["fromFixture"] --> Volume["Shared volume"]
+    Volume --> Testing["Testing.layer"]
+    Volume --> Watches["Watch streams"]
+    Volume --> Caller["Caller"]
+    Caller --> Files["Files, directories and links"]
+    Caller --> Handles["Scoped file handles"]
+    Caller --> Watches
+  end
+  subgraph State["@effect-vfs/core · snapshots"]
+    Snapshot["Portable snapshot"] --> Restore["fromSnapshot"]
+    Snapshot --> Codecs["Byte and stream codecs"]
+    Snapshot --> Search["Glob and content search"]
+    Snapshot --> Overlay["Overlay workspaces"]
+    Snapshot --> Deltas["Snapshot deltas"]
+    Deltas --> PathMerge["mergeSnapshotDeltas"]
+    Overlay -->|captures| RenameMerge["mergeOverlayCaptures"]
+    Snapshot -->|common base| RenameMerge
+  end
+  subgraph Checkpoints["@effect-vfs/persistence · checkpoints"]
+    Checkpoint["CheckpointStore"]
+  end
+  subgraph Memory["@effect-vfs/memory"]
+    Adapter["MemoryFileSystem"]
+    Transfer["TreeTransfer"]
+    Faults["FileSystemTesting"]
+  end
+  subgraph SyncAccess["@effect-vfs/core · synchronous access"]
+    Sync["Synchronous memory volume"] --> Bind["SynchronousAdapter"]
+  end
+  subgraph Node["@effect-vfs/node"]
+    Provider["NodeVirtualProvider"]
+  end
+  subgraph Runtime["Node.js"]
+    Mounted["Mounted node:fs"]
+  end
+  subgraph Effect["Effect"]
+    FS["FileSystem"]
+    Socket["SocketServer"]
+  end
+  subgraph App["Application"]
+    Policy["Peer resolver and identity policy"]
+  end
+  subgraph Durability["@effect-vfs/core · volume durability"]
+    Power["Power-loss durability"]
+  end
+  subgraph NFS["@effect-vfs/nfs"]
+    Server["NfsServer"] --> Local["Local read-only export"]
+    Server --> Remote["Networked export"]
+    Remote --> Writable["Writable export"]
+  end
+
+  SQLite --> Store
+  Pg --> Store
+  D1 --> Store
+  R2 --> Store
+  Open --> Volume
+  Owner --> Volume
+  Auth --> Caller
+  Volume --> Snapshot
+  Codecs --> Checkpoint
+  Caller --> Adapter
+  Adapter -->|provides| FS
+  Caller --> Transfer
+  Snapshot --> Transfer
+  FS --> Transfer
+  FS --> Faults
+  Owner --> Sync
+  Bind --> Provider
+  Provider --> Mounted
+  Volume --> Server
+  Socket --> Server
+  Policy --> Remote
+  R2 -->|qualified deployment| Power
+  Power --> Writable
+```
