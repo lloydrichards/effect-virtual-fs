@@ -2,6 +2,8 @@
 
 ## 2026-12-11
 
+- Distinguish the D1 adapter shipped in persistence 0.12.0 from pending [hosted Cloudflare qualification](decisions/persistence-store-helpers.md).
+
 - Align the [package dependency model](architecture/package-dependency-model.md), [implementation boundaries](profiles/deferred-capabilities.md), and [local NFS caller permissions](profiles/nfs/nfs-read-only-local.md) with the public guides.
 
 ## 2026-12-10

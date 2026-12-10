@@ -63,7 +63,7 @@ Checkpoints do not save mutations automatically or provide listing, replacement,
 
 For live writes, `LiveVolume.open` uses a store supplied by the application to commit each changed image.
 The SQLite, PostgreSQL, and D1 stores report `memory-only` durability. R2 defaults to the same tier.
-A qualified R2 deployment can assert `survives-power-loss`. The D1 adapter awaits hosted qualification before release.
+A qualified R2 deployment can assert `survives-power-loss`. The package exports [`D1LiveImageStore`](/api/persistence/d1-live-image-store). Hosted D1 qualification is pending.
 
 Open the [`CheckpointStore` API reference](/api/persistence/checkpoint-store) for its public service and error types.
 Follow [Save and restore SQLite checkpoints](/guides/sqlite-checkpoints) for a complete file-backed example.

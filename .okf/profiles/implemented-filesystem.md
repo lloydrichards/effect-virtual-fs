@@ -35,7 +35,7 @@ sources:
   - id: d1-live-store
     resource: ../../packages/persistence/src/D1LiveImageStore.ts
     title: Supplied primary D1 client and owner-scoped drainage
-generated: { by: codex/okf, at: "2026-11-17T18:57:43+01:00" }
+generated: { by: codex/okf, at: "2026-12-11T00:12:29+01:00" }
 ---
 
 # Implemented filesystem
@@ -60,7 +60,7 @@ The core can also create, inspect, Schema-encode, decode, and apply [portable sn
 
 `@effect-vfs/persistence` adds named, create-only SQLite checkpoints over encoded snapshots. Applications supply the SQLite client and run the migration explicitly. Loading returns an opaque snapshot for restoration into a fresh volume. This implements the [checkpoint persistence decision](../decisions/named-checkpoint-persistence.md "implements") and is specified by the [checkpoint persistence contract](../contracts/checkpoint-persistence.md "refined by").
 
-The package also exports SQLite, R2, PostgreSQL and D1 live-image stores. Each requires an application-supplied client and shares the generation, digest, bounds, initialization and freeze protocol recorded in the [persistence ownership decision](../decisions/persistence-store-helpers.md "refined by"). PostgreSQL reserves a dedicated single-connection client per owner. D1 accepts a plain primary-serving binding through its native Effect client, caps images at 1 MiB and drains pending statements within each store's scope. R2 consumes a supplied conditional-write capability; its existing explicit deployment qualification remains separate from other adapters. PostgreSQL and D1 report `memory-only`, and hosted Cloudflare D1 qualification is still required before release.
+The package also exports SQLite, R2, PostgreSQL and D1 live-image stores. Each requires an application-supplied client and shares the generation, digest, bounds, initialization and freeze protocol recorded in the [persistence ownership decision](../decisions/persistence-store-helpers.md "refined by"). PostgreSQL reserves a dedicated single-connection client per owner. D1 accepts a plain primary-serving binding through its native Effect client, caps images at 1 MiB and drains pending statements within each store's scope. R2 consumes a supplied conditional-write capability; its existing explicit deployment qualification remains separate from other adapters. PostgreSQL and D1 report `memory-only`, and hosted Cloudflare D1 qualification is pending.
 
 The SQLite store is built on an application-supplied Effect `SqlClient`. It commits bounded whole images under exclusive ownership and passes process-restart tests. A repeatable UTM gate now checks guest OS hard stops against a recorded Debian/ext4 virtual disk configuration. Physical power-loss behavior, lost or reordered storage writes, and temporary journal-space bounds remain unqualified, so volumes opened through it still report `memory-only`. The [live durable volume proposal](../research/live-durable-volume.md "qualified by") records the remaining storage qualification.
 

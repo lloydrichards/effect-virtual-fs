@@ -44,7 +44,7 @@ sources:
   - id: implemented-d1
     resource: ../../packages/persistence/src/D1LiveImageStore.ts
     title: Bounded D1 storage without distributed owner coordination
-generated: { by: codex/okf, at: "2026-11-17T18:57:43+01:00" }
+generated: { by: codex/okf, at: "2026-12-11T00:12:29+01:00" }
 ---
 
 # Cloudflare remote volume storage options
@@ -57,7 +57,7 @@ The client access route is separate. Cloudflare Workers accept HTTP and WebSocke
 
 ## Current adapter boundary
 
-The bounded D1 adapter is now implemented through an application-supplied native Effect client. It uses the plain primary binding, caps whole images at 1 MiB, and drains each owner's pending statements before handoff. R2 and PostgreSQL adapters also share the common ownership protocol. The [persistence ownership decision](../decisions/persistence-store-helpers.md "constrained by") records accepted behavior; hosted D1 release qualification remains pending. These adapters provide storage mechanics, not the authenticated remote service, cross-isolate owner coordination or two-client proof required by the remote workspace goal.
+The bounded D1 adapter is now implemented through an application-supplied native Effect client. It uses the plain primary binding, caps whole images at 1 MiB, and drains each owner's pending statements before handoff. R2 and PostgreSQL adapters also share the common ownership protocol. The [persistence ownership decision](../decisions/persistence-store-helpers.md "constrained by") records accepted behavior; hosted D1 qualification remains pending. These adapters provide storage mechanics, not the authenticated remote service, cross-isolate owner coordination or two-client proof required by the remote workspace goal.
 
 ## What each platform gives us
 

@@ -295,7 +295,7 @@ recovery. Local emulation does not establish hosted Cloudflare behavior or power
 
 ### Qualify against hosted D1
 
-Hosted qualification is still required before releasing this adapter. From this package directory:
+Persistence 0.12.0 introduced the D1 adapter. Hosted Cloudflare qualification is still pending. To qualify a deployment, run these steps from this package directory:
 
 1. Authenticate Wrangler and create a disposable D1 database with `bunx wrangler d1 create effect-vfs-d1-qualification`.
 2. Set both database IDs in `test/fixtures/d1.wrangler.jsonc` to that disposable database's ID.
