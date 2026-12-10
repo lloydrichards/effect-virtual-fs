@@ -1,5 +1,25 @@
 # @effect-vfs/memory
 
+## 0.13.0
+
+### Minor Changes
+
+- [#481](https://github.com/lloydrichards/effect-virtual-fs/pull/481) [`6a65504`](https://github.com/lloydrichards/effect-virtual-fs/commit/6a6550423732acee02c9170bec02cbc9272b24ca) Thanks [@lloydrichards](https://github.com/lloydrichards)! - `fs.glob` now accepts ordered path filters. Move exclusions from the old `exclude` option into the pattern list. For example, `fs.glob(["**/*.ts", "!**/*.test.ts"], { root })` skips test files. To include hidden entries, use `fs.glob(PathFilter.select("**/*.ts", { dot: true }), { root })`.
+
+  Directory-only patterns such as `**/` skip symlinks to directories. A `..` segment now causes a defect. Set `root` to a common parent and match from there.
+
+  A single glob can now traverse sibling directories on an idle volume with `maxPendingOperations: 1`.
+
+- [#481](https://github.com/lloydrichards/effect-virtual-fs/pull/481) [`6a65504`](https://github.com/lloydrichards/effect-virtual-fs/commit/6a6550423732acee02c9170bec02cbc9272b24ca) Thanks [@lloydrichards](https://github.com/lloydrichards)! - Upgrade `effect` to `~4.2.1` (4.2.1 or a later 4.2 patch).
+
+### Patch Changes
+
+- [#484](https://github.com/lloydrichards/effect-virtual-fs/pull/484) [`436e486`](https://github.com/lloydrichards/effect-virtual-fs/commit/436e486cc3bd43c621221e132289621ef2cf2dac) Thanks [@lloydrichards](https://github.com/lloydrichards)! - `fs.glob` and `fs.readDirectoryEntries` now batch metadata reads on idle volumes. Queued writes can run between checks, so a listing can observe a deletion or permission change.
+
+- [#481](https://github.com/lloydrichards/effect-virtual-fs/pull/481) [`6a65504`](https://github.com/lloydrichards/effect-virtual-fs/commit/6a6550423732acee02c9170bec02cbc9272b24ca) Thanks [@lloydrichards](https://github.com/lloydrichards)! - Removing a nonempty directory without `recursive: true` now fails with `DirectoryNotEmpty`. Update error handlers that previously matched `Unknown` for this case.
+- Updated dependencies [[`9dc54ee`](https://github.com/lloydrichards/effect-virtual-fs/commit/9dc54ee24c8dcbb693ca8ec9c3a1c242b3a24a29), [`436e486`](https://github.com/lloydrichards/effect-virtual-fs/commit/436e486cc3bd43c621221e132289621ef2cf2dac)]:
+  - @effect-vfs/core@0.13.0
+
 ## 0.12.1
 
 ### Patch Changes

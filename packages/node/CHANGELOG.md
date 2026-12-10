@@ -1,5 +1,16 @@
 # @effect-vfs/node
 
+## 0.4.0
+
+### Minor Changes
+
+- [#481](https://github.com/lloydrichards/effect-virtual-fs/pull/481) [`6a65504`](https://github.com/lloydrichards/effect-virtual-fs/commit/6a6550423732acee02c9170bec02cbc9272b24ca) Thanks [@lloydrichards](https://github.com/lloydrichards)! - Upgrade `effect` to `~4.2.1` (4.2.1 or a later 4.2 patch).
+
+### Patch Changes
+
+- Updated dependencies [[`9dc54ee`](https://github.com/lloydrichards/effect-virtual-fs/commit/9dc54ee24c8dcbb693ca8ec9c3a1c242b3a24a29), [`436e486`](https://github.com/lloydrichards/effect-virtual-fs/commit/436e486cc3bd43c621221e132289621ef2cf2dac)]:
+  - @effect-vfs/core@0.13.0
+
 ## 0.3.3
 
 ### Patch Changes
