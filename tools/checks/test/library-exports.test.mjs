@@ -24,14 +24,37 @@ test("protects published subpaths and reports unused private files, values and t
       path.join(workspace, "package.json"),
       JSON.stringify({
         name: "@effect-vfs/memory",
+        devDependencies: { tsdown: "^0.23.7" },
         exports: { "./Api": { types: "./dist/Api.d.ts", import: "./dist/Api.js" } }
       })
     )
-    await writeFile(path.join(source, "Api.ts"), "export { publicValue } from \"./internal.js\"")
+    await writeFile(
+      path.join(workspace, "tsdown.config.ts"),
+      "import { defineConfig } from \"tsdown\"\nexport default defineConfig({ entry: [\"src/Api.ts\", \"src/build-only.ts\"] })\n"
+    )
+    await writeFile(
+      path.join(source, "Api.ts"),
+      [
+        "export { publicValue } from \"./internal.js\"",
+        "export * from \"./public-types.js\"",
+        "export type ApiType = number"
+      ].join("\n")
+    )
+    await writeFile(path.join(source, "public-types.ts"), "export type PublicType = string")
+    await writeFile(path.join(source, "build-only.ts"), "export {}")
     await writeFile(path.join(source, "internal.ts"), "export const publicValue = 1")
 
     const scan = () => Bun.spawnSync([process.execPath, runner], { cwd: directory })
     expect(scan().exitCode).toBe(0)
+
+    await writeFile(
+      path.join(source, "build-only.ts"),
+      "export const orphanBuildValue = 3\nexport type OrphanBuildType = string"
+    )
+    const privateEntry = scan()
+    expect(privateEntry.exitCode).toBe(1)
+    expect(privateEntry.stdout.toString()).toContain("orphanBuildValue")
+    expect(privateEntry.stdout.toString()).toContain("OrphanBuildType")
 
     await writeFile(path.join(source, "stranded.ts"), "export const value = 2")
     await writeFile(
