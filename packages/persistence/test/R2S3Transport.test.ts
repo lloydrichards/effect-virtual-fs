@@ -1,7 +1,8 @@
 import { GetObjectCommand, PutObjectCommand, S3Client, S3ServiceException } from "@aws-sdk/client-s3"
-import { assert, describe, it, vi } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { fromS3 } from "../src/R2S3Transport.js"
+import { spyOnS3Send } from "./helpers/s3.js"
 
 const bytes = (value: string) => new TextEncoder().encode(value)
 
@@ -21,7 +22,7 @@ describe("S3 transport", () => {
         }
       })
 
-      vi.spyOn(fake, "send").mockImplementation((command) => {
+      spyOnS3Send(fake).mockImplementation((command) => {
         if (command instanceof GetObjectCommand) {
           return Promise.resolve({
             Body: { transformToByteArray: () => Promise.resolve(bytes("stored")) },
@@ -58,7 +59,7 @@ describe("S3 transport", () => {
         }
       })
 
-      const send = vi.spyOn(fake, "send")
+      const send = spyOnS3Send(fake)
       send.mockRejectedValue(
         new S3ServiceException({
           name: "NoSuchKey",
@@ -82,7 +83,7 @@ describe("S3 transport", () => {
         }
       })
 
-      const send = vi.spyOn(fake, "send")
+      const send = spyOnS3Send(fake)
       send.mockRejectedValue(
         new S3ServiceException({
           name: "NoSuchBucket",
@@ -105,7 +106,7 @@ describe("S3 transport", () => {
         credentials: { accessKeyId: "test", secretAccessKey: "test" }
       })
 
-      vi.spyOn(fake, "send").mockImplementation((command) => {
+      spyOnS3Send(fake).mockImplementation((command) => {
         if (command instanceof GetObjectCommand) {
           commands.push(command)
 

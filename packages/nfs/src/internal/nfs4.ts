@@ -2090,7 +2090,7 @@ const supportedAccessMask = (kind: Vfs.Metadata["kind"]): number => {
       return ACCESS4_READ | ACCESS4_LOOKUP | ACCESS4_MODIFY | ACCESS4_EXTEND | ACCESS4_DELETE
     case "file":
       return ACCESS4_READ | ACCESS4_MODIFY | ACCESS4_EXTEND | ACCESS4_EXECUTE
-    default:
+    case "symlink":
       return ACCESS4_READ | ACCESS4_MODIFY | ACCESS4_EXTEND
   }
 }
@@ -2409,7 +2409,24 @@ const replayReplyBound = (
       case "BindConnToSession":
         bytes += 32
         break
-      default:
+      case "Access":
+      case "BackchannelCtl":
+      case "DestroyClient":
+      case "DestroySession":
+      case "FreeStateid":
+      case "Lookup":
+      case "Lookupp":
+      case "Malformed":
+      case "NotSupported":
+      case "Putfh":
+      case "Putpubfh":
+      case "Putrootfh":
+      case "ReclaimComplete":
+      case "Restorefh":
+      case "Savefh":
+      case "SetSsv":
+      case "Unknown":
+      case "Verify":
         bytes += 16
     }
 
@@ -2840,7 +2857,7 @@ export const makeNfs4Handler = (
             let savedStateid: Uint8Array | undefined
             let activeSession: SessionState | undefined
             let activeSlot: ReplaySlot | undefined
-            let shouldCache = false
+            const cacheRequested = first?.kind === "Sequence" && first.value.cache
 
             const rejectAfterExecution = (status: number): Effect.Effect<Uint8Array, XdrEncodeError> => {
               if (!mayChangeState) {
@@ -2906,14 +2923,11 @@ export const makeNfs4Handler = (
               return yield* rejectAfterExecution(Status.REP_TOO_BIG)
             }
 
-            if (
-              shouldCache &&
-              responseBytes > byteLength(activeSession?.fore.maxCachedResponse ?? Number.MAX_SAFE_INTEGER)
-            ) {
-              return yield* rejectAfterExecution(Status.REP_TOO_BIG_TO_CACHE)
-            }
+            if (activeSlot !== undefined && cacheRequested) {
+              if (responseBytes > byteLength(activeSession?.fore.maxCachedResponse ?? Number.MAX_SAFE_INTEGER)) {
+                return yield* rejectAfterExecution(Status.REP_TOO_BIG_TO_CACHE)
+              }
 
-            if (activeSlot !== undefined && shouldCache) {
               const retainedBytes = addBytes(byteLength(call.arguments.length), byteLength(response.length))
 
               if (
@@ -3610,7 +3624,6 @@ export const makeNfs4Handler = (
                   session.client.leaseExpiresAt = options.now() + options.leaseDurationSeconds * 1000
                   activeSession = session
                   activeSlot = slot
-                  shouldCache = value.cache
 
                   // Section 18.46.3: report a backchannel the server cannot use, so the client can
                   // repair it with BIND_CONN_TO_SESSION or BACKCHANNEL_CTL.
@@ -3794,7 +3807,6 @@ export const makeNfs4Handler = (
 
                   if (session === activeSession) {
                     activeSlot = undefined
-                    shouldCache = false
                     rollbackSequence = undefined
                   }
 
@@ -4150,7 +4162,7 @@ export const makeNfs4Handler = (
                           ByteSize.toNumberUnsafe(options.limits.maxReaddirReplyBytes),
                           Math.max(0, ByteSize.toNumberUnsafe(maxRpcResponseBytes) - envelopeBytes),
                           Math.max(0, (activeSession?.fore.maxResponse ?? Number.MAX_SAFE_INTEGER) - envelopeBytes),
-                          shouldCache
+                          activeSlot !== undefined && cacheRequested
                             ? Math.max(
                               0,
                               (activeSession?.fore.maxCachedResponse ?? Number.MAX_SAFE_INTEGER) - envelopeBytes
@@ -4679,7 +4691,7 @@ export const makeNfs4Handler = (
                   }
 
                   if (
-                    activeSession === undefined || current === undefined || open.client !== activeSession.client ||
+                    activeSession === undefined || open.client !== activeSession.client ||
                     open.reference !== current
                   ) {
                     return Effect.succeed({ code: operation.code, status: Status.BAD_STATEID })
@@ -5510,7 +5522,8 @@ export const makeNfs4Handler = (
                     return Status.NAMETOOLONG
                   case "ForbiddenByte":
                     return Status.BADCHAR
-                  default:
+                  case "Empty":
+                  case "Encoding":
                     return Status.INVAL
                 }
               }

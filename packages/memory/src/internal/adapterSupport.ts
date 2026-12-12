@@ -30,7 +30,7 @@ export const FILE_INFO_TYPE = {
 export const info = Effect.fnUntraced(function*(
   value: Vfs.Metadata,
   pathOrDescriptor: string | number,
-  method = "stat"
+  method: string = "stat"
 ): Effect.fn.Return<FileSystem.File.Info, PlatformError> {
   const date = (field: "atimeNs" | "mtimeNs" | "birthtimeNs") => {
     const result = DateTime.make(Number(value[field] / 1_000_000n))

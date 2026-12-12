@@ -68,7 +68,7 @@ export const toPlatformError = (
     module: "FileSystem",
     method,
     pathOrDescriptor,
-    _tag: systemTags[error.code] ?? "Unknown",
+    _tag: Object.hasOwn(systemTags, error.code) ? systemTags[error.code] : "Unknown",
     description: error.code === "NotPermitted" ? NOT_PERMITTED_DESCRIPTION : error.code,
     cause: error
   })

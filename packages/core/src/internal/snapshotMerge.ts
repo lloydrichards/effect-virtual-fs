@@ -3,13 +3,14 @@ import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Order from "effect/Order"
 import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
 import type { Snapshot } from "../Snapshot.js"
 import {
   type MergeConflict,
   type MergeConflictReason,
   type MergeResolution,
   MergeSideChange,
-  type MergeTake,
+  MergeTake,
   type SnapshotDelta,
   type SnapshotDifference,
   type SnapshotNodeKind
@@ -53,6 +54,8 @@ const OPERATION = "mergeSnapshotDeltas"
 type Change = Delta.Change
 
 type Take = MergeTake
+
+const isMergeTake = Schema.is(MergeTake)
 
 type Side = "ours" | "theirs"
 
@@ -953,14 +956,11 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
   // Names that joined a scope only because they share a node with a conflicted name.
   const pulledByNode = new Set<string>()
   let grew = true
-  let expanded = false
 
   // Scopes first grow by node and by the directories removed above their paths and merge, so each removed directory's
   // subtree is added once per merged scope; a subtree that brings new nodes in starts the round again.
-  while (grew || !expanded) {
+  while (true) {
     if (!grew) {
-      expanded = true
-
       for (const scope of scopes) {
         for (const dir of Array.from(scope.paths)) {
           if (!eliminatedAround(dir).includes(dir)) continue
@@ -975,7 +975,6 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
       }
 
       if (!grew) break
-      expanded = false
     }
 
     grew = false
@@ -1531,7 +1530,7 @@ export const mergeOverlayCaptures = Effect.fnUntraced(function*(
 
     if (
       key === undefined || !pending.has(key) || takes.has(key) ||
-      (take !== "ours" && take !== "theirs" && take !== "base")
+      !isMergeTake(take)
     ) {
       return yield* argumentFailure(OVERLAY_OPERATION, "renames")
     }
@@ -1602,7 +1601,7 @@ export const mergeOverlayCaptures = Effect.fnUntraced(function*(
 
     if (
       key === undefined || renamePaths.has(key) || chosen.has(key) ||
-      (take !== "ours" && take !== "theirs" && take !== "base")
+      !isMergeTake(take)
     ) {
       return yield* argumentFailure(OVERLAY_OPERATION, "paths")
     }

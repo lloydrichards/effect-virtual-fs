@@ -10,6 +10,7 @@ import { Readable } from "node:stream"
 import * as R2LiveImageStore from "../src/R2LiveImageStore.js"
 import { fromS3 } from "../src/R2S3Transport.js"
 import * as R2Store from "../src/R2Store.js"
+import { spyOnS3Send } from "./helpers/s3.js"
 
 it("shares the same store and adapter across R2 entrypoints", () => {
   assert.strictEqual(R2LiveImageStore.Client, R2Store.Client)
@@ -70,7 +71,7 @@ const makeS3Fixture = Effect.fnUntraced(function*() {
   let beforeWrite: ((write: () => { ETag: string }) => Promise<{ ETag: string }>) | undefined
   let revision = 0
 
-  const send = vi.spyOn(sdk, "send").mockImplementation((command) => {
+  const send = spyOnS3Send(sdk).mockImplementation((command) => {
     if (command instanceof GetObjectCommand) {
       const record = records.get(command.input.Key!)
 
