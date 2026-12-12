@@ -10,13 +10,19 @@ if (languageService === undefined) throw new Error("Missing shared Effect langua
 
 // Native rule names use kebab-case; the language service uses camelCase.
 const diagnosticRules = (severities: Record<string, string>) => {
-  const entries: Array<[string, "off" | "warn" | "error"]> = Object.entries(severities).map(([name, severity]) => [
+  const entries: Array<[string, "off" | "error"]> = Object.entries(severities).map(([name, severity]) => [
     `effecttsgo/${name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`,
-    severity === "off" ? "off" : severity === "error" ? "error" : "warn"
+    severity === "error" ? "error" : "off"
   ])
 
   return Object.fromEntries(entries)
 }
+
+const presetErrors = Object.fromEntries(
+  Object.entries({ ...strict.rules, ...effectNative.rules })
+    .filter(([, severity]) => severity === "warn")
+    .map(([rule]) => [rule, "error"])
+)
 
 export default defineConfig({
   "extends": [
@@ -38,6 +44,7 @@ export default defineConfig({
     }
   ],
   "rules": {
+    ...presetErrors,
     ...diagnosticRules(languageService.diagnosticSeverity),
     "typescript/consistent-type-imports": [
       "error",
@@ -272,11 +279,7 @@ export default defineConfig({
         "effecttsgo/async-function": "off",
         "eslint/no-console": "off"
       }
-    },
-    ...languageService.overrides.map((override) => ({
-      files: override.include.map((file) => file.replace(/^\.\.\/\.\.\//, "")),
-      rules: diagnosticRules(override.options.diagnosticSeverity)
-    }))
+    }
   ],
   "ignorePatterns": [
     "packages/effect-preview/src/**",

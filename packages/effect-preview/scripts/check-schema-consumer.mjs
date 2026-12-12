@@ -13,7 +13,6 @@ const input = Schema.Struct({ path: PreviewSchema.BytePath, label: Schema.String
 
 const document = SchemaRepresentation.toRepresentation(input.ast)
 
-// oxlint-disable-next-line effecttsgo/experimental-api-usage -- This check qualifies the pinned preview generator.
 const module = new Codegen.Module()
 
 module.addSchemas({ Entry: document.representation }, { references: document.references })
