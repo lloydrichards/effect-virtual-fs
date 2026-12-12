@@ -37,8 +37,8 @@ export async function checkSuppressionIntegration() {
       [filename, severity, code ?? message.split(" (")[0]].join(": ")
     ).sort(),
     [
+      "packages/core/src/console.ts: error: effecttsgo(global-console)",
       "packages/core/src/console.ts: error: eslint(no-console)",
-      "packages/core/src/console.ts: warning: effecttsgo(global-console)",
       "packages/core/src/stale.ts: error: Unused oxlint-disable directive",
       "tools/checks/redundant.mjs: error: Unused oxlint-disable directive"
     ]
