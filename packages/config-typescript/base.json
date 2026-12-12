@@ -47,6 +47,8 @@
           "errorPayloadShadowsName": "off",
           "resultMatchToFromResult": "off",
           "unstableApiUsage": "off",
+          "experimentalApiUsage": "warning",
+          "runEffectInsideEffect": "suggestion",
           "strictEffectProvide": "off"
         },
         "overrides": [

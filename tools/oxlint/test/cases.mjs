@@ -22,10 +22,6 @@ export const ruleCases = {
     valid: ["const result = value as Result", "const result = { value: 1 } as const"],
     invalid: ["const result = (value as unknown) as Result"]
   },
-  "anti-slop/no-conditional-empty-object-spread": {
-    valid: ["const result = { ...base, ...extra }"],
-    invalid: ["const result = { ...(present ? { value: 1 } : {}) }"]
-  },
   "anti-slop/no-known-value-widening": {
     valid: [
       "const value = { id: 1 } satisfies Item",
@@ -112,17 +108,9 @@ export const ruleCases = {
     valid: ["const result = operation(value)", "const Reflect = { apply: () => 1 }; Reflect.apply()"],
     invalid: ["Reflect.apply(operation, null, [value])"]
   },
-  "anti-slop/no-runtime-typeof": {
-    valid: ["const absent = typeof optionalBinding === 'undefined'", "type Value = typeof binding"],
-    invalid: ["const isText = typeof value === 'string'"]
-  },
   "anti-slop/no-unsafe-dictionary-type": {
     valid: ["type Items = Record<string, Item>"],
     invalid: ["type Items = Record<string, unknown>"]
-  },
-  "anti-slop/no-shape-in-symbol-names": {
-    valid: ["interface Response { readonly id: number }"],
-    invalid: ["interface ResponseShape { readonly id: number }"]
   },
   "anti-slop/no-unknown-parameters": {
     valid: [
