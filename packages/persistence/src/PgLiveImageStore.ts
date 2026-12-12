@@ -7,6 +7,7 @@ import { LiveVolume, type VfsError } from "@effect-vfs/core"
 import * as PgClient from "@effect/sql-pg/PgClient"
 import { type ByteSize, Cause, Effect, Exit, Layer, Schema } from "effect"
 import type * as Digest from "effect/crypto/Digest"
+import type { SqlError } from "effect/sql/SqlError"
 import * as Protocol from "./internal/liveImageProtocol.js"
 import { SqlLiveImageKey } from "./internal/sqlLiveImageKey.js"
 import { storeFailures } from "./internal/storeSupport.js"
@@ -107,8 +108,10 @@ export const layer = (options: Options): Layer.Layer<
 
       const session = yield* client.reserve.pipe(Effect.mapError((cause) => opening.fail("Storage", cause)))
 
-      const run = (statement: string, params: ReadonlyArray<unknown> = []) =>
-        session.execute(statement, params, undefined)
+      const run = (
+        statement: string,
+        params: ReadonlyArray<unknown> = []
+      ): Effect.Effect<ReadonlyArray<unknown>, SqlError> => session.execute(statement, params, undefined)
 
       const metadata = yield* run(`SELECT
     c.relkind = 'r' AND c.relpersistence = 'p' AND NOT c.relrowsecurity
@@ -145,7 +148,7 @@ export const layer = (options: Options): Layer.Layer<
       if (
         columns.length !== expected.length ||
         columns.some((column, index) =>
-          column.name !== expected[index]?.[0] || column.type !== expected[index]?.[1] || !column.required
+          column.name !== expected[index]?.[0] || column.type !== expected[index][1] || !column.required
         )
       ) return yield* opening.fail("IncompatibleStore")
 
@@ -162,7 +165,7 @@ export const layer = (options: Options): Layer.Layer<
             ).pipe(
               Effect.mapError((cause) => loading.fail("Storage", cause)),
               Effect.flatMap((rows) =>
-                Schema.decodeEffect(Row)(rows).pipe(
+                Schema.decodeUnknownEffect(Row)(rows).pipe(
                   Effect.mapError((cause) => loading.fail("CorruptStore", cause))
                 )
               )

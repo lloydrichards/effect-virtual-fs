@@ -126,7 +126,8 @@ export const failure = (error: P.VirtualFileSystemError, operation = error.opera
           return "ForeignReference"
         case "stale":
           return "StaleReference"
-        default:
+        case "closed":
+        case "closing":
           return "InvalidHandle"
       }
     }
@@ -386,8 +387,6 @@ export const metadata = (runtime: Runtime, observation: P.ObjectObservation): Me
     revision: token(runtime, observation).number
   }
 }
-
-export const coreReference = (runtime: Runtime, observation: P.ObjectObservation) => token(runtime, observation).core
 
 const referenceToken = (
   runtime: Runtime,
@@ -1487,8 +1486,6 @@ const wrapCaller = (
           path: Paths.ownedPath(Predicate.isString(path) ? new TextEncoder().encode(path) : Path.toBytes(path))
         })
 
-      let vanished = false
-
       const guard = Effect.gen(function*() {
         const boundaries = boundariesOf(runtime, value)
         yield* checkRoots(runtime, boundaries)
@@ -1497,11 +1494,7 @@ const wrapCaller = (
         const now = yield* Effect.result(mapped(caller.linkStat(address)))
 
         if (Result.isFailure(now)) {
-          if (options.force && now.failure.code === "NotFound") {
-            vanished = true
-
-            return false
-          }
+          if (options.force && now.failure.code === "NotFound") return false
 
           return yield* contextual(now.failure, "remove", value)
         }
@@ -1524,7 +1517,6 @@ const wrapCaller = (
       const seams = yield* VolumeTestSeams
 
       while (pending.length > 0) {
-        if (vanished) break
         const frame = pending.pop()
 
         if (frame === undefined) break
@@ -1535,7 +1527,7 @@ const wrapCaller = (
             "remove",
             undefined,
             Effect.gen(function*() {
-              if (!(yield* guard)) return []
+              if (!(yield* guard)) return undefined
               const current = yield* Effect.result(mapped(active.linkStat(frame.path)))
 
               if (Result.isFailure(current) && current.failure.code === "NotFound") return []
@@ -1558,20 +1550,25 @@ const wrapCaller = (
               "remove",
               undefined,
               Effect.gen(function*() {
-                if (!(yield* guard)) return
+                if (!(yield* guard)) return false
                 yield* mapped(
                   active.removeDirectory(frame.path, { entry: { expected: "present", object: frame.reference } })
                 )
                 runtime.revision++
+
+                return true
               })
             ))
 
             if (Result.isFailure(empty)) return yield* listing.failure
+
+            if (!empty.success) return undefined
             continue
           }
 
           const listed = listing.success
 
+          if (listed === undefined) return undefined
           pending.push({ ...frame, listed: true })
           const base = Predicate.isString(frame.path) ? new TextEncoder().encode(frame.path) : Path.toBytes(frame.path)
 
@@ -1589,12 +1586,13 @@ const wrapCaller = (
         }
 
         yield* seams.beforeTreeRemoval
-        yield* execute(
+
+        const removed = yield* execute(
           runtime,
           "remove",
           undefined,
           Effect.gen(function*() {
-            if (!(yield* guard)) return
+            if (!(yield* guard)) return false
             const current = yield* mapped(active.linkStat(frame.path))
 
             if (!P.equalsObjectReference(current.reference, frame.reference)) return yield* missing(frame.path)
@@ -1606,11 +1604,14 @@ const wrapCaller = (
                 : active.unlink(frame.path, condition)
             )
             runtime.revision++
+
+            return true
           }).pipe(Effect.mapError((error) => error.path === undefined ? missing(frame.path, error.code) : error))
         )
+
+        if (!removed) return undefined
       }
 
-      if (vanished) return undefined
       const after = yield* execute(runtime, "remove", value, mapped(caller.stat(initialParent.reference)))
 
       return change(before, token(runtime, after).number)
@@ -1630,15 +1631,17 @@ const wrapCaller = (
     o?: V.RemoveOptions
   ): Effect.Effect<V.DirectoryChange | undefined, V.FsFailure> {
     return Effect.gen(function*() {
-      o = yield* Effect.fromResult(Errors.decodeConfiguration(RemoveOptions, o === undefined ? {} : o, "remove"))
+      const options = yield* Effect.fromResult(
+        Errors.decodeConfiguration(RemoveOptions, o === undefined ? {} : o, "remove")
+      )
 
       yield* protectRoot(value, "remove")
 
-      if (o.recursive) return yield* removeTree(value, o)
+      if (options.recursive) return yield* removeTree(value, options)
 
-      const selected = o?.expected === undefined
+      const selected = options.expected === undefined
         ? undefined
-        : { entry: { expected: "present" as const, object: yield* reference(runtime, o.expected) } }
+        : { entry: { expected: "present" as const, object: yield* reference(runtime, options.expected) } }
 
       const action = namespace(
         value,
@@ -1655,7 +1658,7 @@ const wrapCaller = (
       const result = yield* Effect.result(action)
 
       if (Result.isFailure(result)) {
-        if (o?.force && result.failure.code === "NotFound") return undefined
+        if (options.force && result.failure.code === "NotFound") return undefined
 
         return yield* result.failure
       }
@@ -2135,15 +2138,17 @@ const wrapCaller = (
       )
     }),
     mkdir: Effect.fnUntraced(function*(value, o) {
-      o = yield* Effect.fromResult(Errors.decodeConfiguration(MkdirOptions, o === undefined ? {} : o, "mkdir"))
+      const options = yield* Effect.fromResult(
+        Errors.decodeConfiguration(MkdirOptions, o === undefined ? {} : o, "mkdir")
+      )
 
-      if (o?.exactMode && o.mode === undefined) return yield* Errors.fsFailure("InvalidArgument", "mkdir")
+      if (options.exactMode && options.mode === undefined) return yield* Errors.fsFailure("InvalidArgument", "mkdir")
 
       const destination = yield* entry(runtime, value, caller)
       const present = yield* Effect.result(mapped(caller.stat(destination)))
 
       if (Result.isSuccess(present)) {
-        if (!o?.recursive || present.success.kind !== "directory") {
+        if (!options.recursive || present.success.kind !== "directory") {
           return yield* Errors.fsFailure("AlreadyExists", "mkdir")
         }
 
@@ -2153,7 +2158,7 @@ const wrapCaller = (
         return created(present.success, change(revision, revision))
       }
 
-      if (o?.recursive && Result.isFailure(present) && present.failure.code === "NotFound") {
+      if (options.recursive && Result.isFailure(present) && present.failure.code === "NotFound") {
         const literal = yield* Effect.result(mapped(caller.linkStat(destination)))
 
         if (Result.isSuccess(literal) && literal.success.kind === "symlink") return yield* present.failure
@@ -2165,28 +2170,32 @@ const wrapCaller = (
         value,
         (t, actor) =>
           Effect.gen(function*() {
-            const selected = o?.exactMode ? yield* withMask(actor, t, 0) : actor
+            const selected = options.exactMode ? yield* withMask(actor, t, 0) : actor
 
             return yield* selected.makeDirectory(t, {
-              mode: creationMode(o?.mode, 0o1777, o?.exactMode),
-              recursive: o?.recursive,
-              preserveTimes: o?.times === undefined ? undefined : {
-                atime: nano(o.times.access.kind === "value" ? o.times.access.nanoseconds : runtime.readClock()),
+              mode: creationMode(options.mode, 0o1777, options.exactMode),
+              recursive: options.recursive,
+              preserveTimes: options.times === undefined ? undefined : {
+                atime: nano(
+                  options.times.access.kind === "value" ? options.times.access.nanoseconds : runtime.readClock()
+                ),
                 mtime: nano(
-                  o.times.modification.kind === "value" ? o.times.modification.nanoseconds : runtime.readClock()
+                  options.times.modification.kind === "value"
+                    ? options.times.modification.nanoseconds
+                    : runtime.readClock()
                 )
               }
             })
           }),
-        o?.recursive
+        options.recursive
       )
 
       return created(made.result, made.directory)
     }),
     symlink: Effect.fnUntraced(function*(linkTarget, value, o) {
-      o = yield* decode(SymlinkOptions, o === undefined ? {} : o, "symlink")
+      const options = yield* decode(SymlinkOptions, o === undefined ? {} : o, "symlink")
       const p = yield* path(linkTarget).pipe(Effect.mapError(noPath))
-      const selected = o?.times
+      const selected = options.times
 
       const initialTime = (value: Times["access"]) =>
         nano(value.kind === "value" ? value.nanoseconds : runtime.readClock())
@@ -2762,7 +2771,7 @@ const walkPreview = (
             raw.length === 0 && active !== caller ? initial.reference : at
           ))
 
-          const directory = coreReference(runtime, listing.directory)
+          const directory = token(runtime, listing.directory).core
           const frames: Array<Frame> = []
 
           for (const entry of listing.entries) {

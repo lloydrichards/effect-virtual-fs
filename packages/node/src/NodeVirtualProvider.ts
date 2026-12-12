@@ -208,7 +208,7 @@ export class Provider extends VirtualProvider {
 
         results.push(
           settings?.withFileTypes
-            ? new Entry(encoded(entry.name, { encoding: settings?.encoding ?? "utf8" }), current.path, kind)
+            ? new Entry(encoded(entry.name, { encoding: settings.encoding ?? "utf8" }), current.path, kind)
             : encoded(Buffer.from(current.prefix + name), { encoding: settings?.encoding ?? "utf8" })
         )
 

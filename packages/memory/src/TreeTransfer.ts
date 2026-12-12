@@ -578,7 +578,7 @@ export const fromCaller: {
   (caller: Vfs.Caller, root: Vfs.PathInput, options?: ReadOptions): Stream.Stream<Entry, TransferError | Vfs.VfsError>
 } = dual(
   (args) => args.length >= 3 || Predicate.hasProperty(args[0], CallerId),
-  (caller, root, options) => internal.fromCaller(caller, root, options)
+  internal.fromCaller
 )
 
 /**
@@ -626,7 +626,7 @@ export const fromSnapshot: {
   ): Stream.Stream<Entry, TransferError | Vfs.VfsError>
 } = dual(
   (args) => args.length >= 3 || Predicate.hasProperty(args[0], SnapshotTypeId),
-  (snapshot, root, options) => internal.fromSnapshot(snapshot, root, options)
+  internal.fromSnapshot
 )
 
 /**
@@ -683,7 +683,7 @@ export const toCaller: {
   ): Sink.Sink<TransferReport, Entry, never, TransferError | Vfs.VfsError>
 } = dual(
   (args) => args.length >= 3 || Predicate.hasProperty(args[0], CallerId),
-  (caller, destination, options) => internal.toCaller(caller, destination, options)
+  internal.toCaller
 )
 
 /**
@@ -827,7 +827,7 @@ export const fromFileSystem: {
   ): Stream.Stream<Entry, TransferError | PlatformError.PlatformError>
 } = dual(
   (args) => args.length >= 3 || Predicate.hasProperty(args[0], "readFile"),
-  (fs, root, options) => host.fromFileSystem(fs, root, options)
+  host.fromFileSystem
 )
 
 /**
@@ -883,8 +883,4 @@ export const toFileSystem: {
     destination: string,
     options?: FileSystemWriteOptions
   ): Sink.Sink<TransferReport, Entry, never, TransferError | Vfs.VfsError | PlatformError.PlatformError>
-} = dual((args) => args.length >= 3 || Predicate.hasProperty(args[0], "readFile"), (
-  fs,
-  destination,
-  options
-) => host.toFileSystem(fs, destination, options))
+} = dual((args) => args.length >= 3 || Predicate.hasProperty(args[0], "readFile"), host.toFileSystem)

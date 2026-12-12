@@ -19,8 +19,7 @@ import type * as Scope from "effect/Scope"
 import * as Sink from "effect/Sink"
 import * as Stream from "effect/Stream"
 
-/** @ignore */
-export const TreeTransferLimitsSchema = Schema.Struct({
+const TreeTransferLimitsSchema = Schema.Struct({
   maxEntries: Schema.Natural,
   maxBytes: Schema.ByteSize,
   maxFileBytes: Schema.ByteSize,
@@ -28,12 +27,10 @@ export const TreeTransferLimitsSchema = Schema.Struct({
   maxPathBytes: Schema.ByteSize
 })
 
-/** @ignore */
-export const makeLimits = (limits: typeof TreeTransferLimitsSchema.Type): typeof TreeTransferLimitsSchema.Type =>
+const makeLimits = (limits: typeof TreeTransferLimitsSchema.Type): typeof TreeTransferLimitsSchema.Type =>
   Object.freeze({ ...limits })
 
-/** @ignore */
-export const defaultLimits = makeLimits({
+const defaultLimits = makeLimits({
   maxEntries: 100_000,
   maxBytes: ByteSize.gibibytes(1),
   maxFileBytes: ByteSize.mebibytes(256),
@@ -41,8 +38,7 @@ export const defaultLimits = makeLimits({
   maxPathBytes: ByteSize.kibibytes(4)
 })
 
-/** @ignore */
-export const constrainedLimits = makeLimits({
+const constrainedLimits = makeLimits({
   maxEntries: 10_000,
   maxBytes: ByteSize.mebibytes(64),
   maxFileBytes: ByteSize.mebibytes(8),
@@ -156,9 +152,6 @@ export const SinkCapabilities = Object.assign(
 )
 
 /** @ignore */
-export type SinkCapabilities = typeof SinkCapabilities.Type
-
-/** @ignore */
 const RequiredFidelitySchema = Schema.Struct({
   byteNames: Schema.optionalKey(SinkCapabilities.fields.byteNames),
   timestampPrecision: Schema.optionalKey(SinkCapabilities.fields.timestampPrecision),
@@ -259,8 +252,7 @@ export const MODE_BITS = 0o7777
 
 const encoder = new TextEncoder()
 
-/** @ignore */
-export const decodeText = (bytes: Uint8Array): string | undefined => Option.getOrUndefined(BytePath.decodeOption(bytes))
+const decodeText = (bytes: Uint8Array): string | undefined => Option.getOrUndefined(BytePath.decodeOption(bytes))
 
 // A name stays a string while it is UTF-8, so consumers can filter entries without decoding.
 /** @ignore */
@@ -367,8 +359,7 @@ const byteKey = (bytes: Uint8Array) => decodeText(bytes) ?? `\u0000${latin1(byte
 
 const isDotName = (name: string) => name === "" || name === "." || name === ".."
 
-/** @ignore */
-export const locate = Effect.fnUntraced(function*(path: Vfs.PathInput) {
+const locate = Effect.fnUntraced(function*(path: Vfs.PathInput) {
   const invalid = new TransferError({ code: "InvalidEntry", field: "path", path })
 
   if (Predicate.isString(path)) {

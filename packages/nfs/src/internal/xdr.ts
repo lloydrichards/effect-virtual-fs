@@ -1,6 +1,7 @@
 import * as ByteSize from "effect/ByteSize"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
+import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
 import * as SynchronizedRef from "effect/SynchronizedRef"
 
@@ -96,6 +97,8 @@ export interface XdrCodec<A> {
 const codec = <A>(read: Read<A>, write: Write<A>): XdrCodec<A> => ({ [CodecImpl]: { read, write } })
 
 type ValueOf<C> = C extends XdrCodec<infer A> ? A : never
+
+type DiscriminatedValue<F> = { readonly [K in keyof F]: { readonly tag: K; readonly value: ValueOf<F[K]> } }[keyof F]
 
 const readWord: Read<number> = (bytes, at, _limits, path) =>
   Result.map(
@@ -432,7 +435,7 @@ export const XdrCodec = {
               [{ head: header, body: value }, next] as const)
         }),
       (value, limits, at, path, budget) => {
-        if (value == null || Object(value) !== value) {
+        if (!Predicate.isObjectKeyword(value)) {
           return Result.fail(
             new XdrEncodeError({ reason: "range", offset: at, path, detail: "Invalid dependent XDR value" })
           )
@@ -472,7 +475,7 @@ export const XdrCodec = {
             [Object.fromEntries(values) as { readonly [K in keyof F]: ValueOf<F[K]> }, next] as const
         ),
       (value, limits, at, path, budget) =>
-        value == null || Object(value) !== value ?
+        !Predicate.isObjectKeyword(value) ?
           Result.fail(new XdrEncodeError({ reason: "range", offset: at, path, detail: "Invalid XDR struct value" })) :
           Result.map(
             entries.reduce<Result.Result<readonly [ReadonlyArray<Uint8Array>, number], XdrEncodeError>>(
@@ -497,19 +500,16 @@ export const XdrCodec = {
   },
   discriminant: <const F extends Readonly<Record<number, XdrCodec<any>>>>(
     cases: F
-  ): XdrCodec<{ readonly [K in keyof F]: { readonly tag: K; readonly value: ValueOf<F[K]> } }[keyof F]> =>
-    codec<{ readonly [K in keyof F]: { readonly tag: K; readonly value: ValueOf<F[K]> } }[keyof F]>(
+  ): XdrCodec<DiscriminatedValue<F>> =>
+    codec<DiscriminatedValue<F>>(
       (bytes, at, limits, path) =>
         Result.flatMap(readWord(bytes, at, limits, path), ([tag, start]) => {
-          const selected = cases[tag]
+          const selected: XdrCodec<unknown> | undefined = cases[tag]
 
           return Object.hasOwn(cases, tag) && selected !== undefined
             ? Result.map(selected[CodecImpl].read(bytes, start, limits, [...path, tag]), ([value, next]) =>
-              // SAFETY: The own-key check selects the descriptor for this numeric tag.
-              [
-                { tag, value },
-                next
-              ] as const)
+              // SAFETY: The own-key check selected this tag's codec, which decoded value.
+              [{ tag, value } as DiscriminatedValue<F>, next] as const)
             : Result.fail(
               new XdrDecodeError({
                 reason: "discriminant",
@@ -520,7 +520,7 @@ export const XdrCodec = {
             )
         }),
       (value, limits, at, path, budget) => {
-        if (value == null || Object(value) !== value) {
+        if (!Predicate.isObjectKeyword(value)) {
           return Result.fail(
             new XdrEncodeError({ reason: "range", offset: at, path, detail: "Invalid XDR discriminant value" })
           )

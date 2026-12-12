@@ -73,7 +73,7 @@ flowchart TD
 ## Run the checks once at their owning layer
 
 `bun run validate --list` shows the shared sequence without executing it. Full validation runs fast repository checks,
-build, lint, Effect diagnostics, type checking, tests, documentation, packed consumers and generated-reference verification.
+build, lint, library export checks, Effect diagnostics, type checking, tests, documentation, packed consumers and generated-reference verification.
 Build before type-aware lint and consumer checks because packages export declarations from `dist`.
 
 - `bun run check` is the fast read-only repository gate. After a build, `bun run lint` runs type-aware Oxlint.

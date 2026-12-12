@@ -196,14 +196,14 @@ export const layer = (
           const tables = yield* querySchema(Table, `PRAGMA table_list('${table}')`)
 
           if (
-            tables.length !== 1 || tables[0]?.type !== "table" || tables[0]?.strict !== 1 || tables[0]?.wr !== 0 ||
-            tables[0]?.ncol !== expected.length
+            tables.length !== 1 || tables[0]?.type !== "table" || tables[0].strict !== 1 || tables[0].wr !== 0 ||
+            tables[0].ncol !== expected.length
           ) return yield* opening.fail("IncompatibleStore")
 
           if (
             columns.length !== expected.length ||
             columns.some((column, index) =>
-              column.name !== expected[index]?.[0] || column.type !== expected[index]?.[1] || column.notnull !== 1 ||
+              column.name !== expected[index]?.[0] || column.type !== expected[index][1] || column.notnull !== 1 ||
               column.pk !== (index === 0 ? 1 : 0) || column.hidden !== 0 || column.dflt_value !== null
             )
           ) return yield* opening.fail("IncompatibleStore")
@@ -212,7 +212,7 @@ export const layer = (
         const indexes = yield* querySchema(Index, "PRAGMA index_list('effect_vfs_live_images')")
 
         if (
-          indexes.length !== 1 || indexes[0]?.unique !== 1 || indexes[0]?.origin !== "pk" || indexes[0]?.partial !== 0
+          indexes.length !== 1 || indexes[0]?.unique !== 1 || indexes[0].origin !== "pk" || indexes[0].partial !== 0
         ) return yield* opening.fail("IncompatibleStore")
 
         const keyColumns = yield* querySchema(
@@ -228,8 +228,8 @@ export const layer = (
         const indexed = keyColumns.filter((column) => column.key === 1)
 
         if (
-          indexed.length !== 1 || indexed[0]?.name !== "volume_key" || indexed[0]?.coll !== "BINARY" ||
-          indexed[0]?.desc !== 0
+          indexed.length !== 1 || indexed[0]?.name !== "volume_key" || indexed[0].coll !== "BINARY" ||
+          indexed[0].desc !== 0
         ) return yield* opening.fail("IncompatibleStore")
 
         const triggers = yield* querySchema(
@@ -244,7 +244,7 @@ export const layer = (
           "SELECT id, version FROM effect_vfs_live_images_schema"
         )
 
-        if (version.length !== 1 || version[0]?.id !== 1 || version[0]?.version !== 1) {
+        if (version.length !== 1 || version[0]?.id !== 1 || version[0].version !== 1) {
           return yield* opening.fail("IncompatibleStore")
         }
       }).pipe(Effect.mapError((cause) => opening.fail("IncompatibleStore", cause)))

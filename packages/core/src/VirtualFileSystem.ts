@@ -1808,7 +1808,7 @@ export const encodeSnapshotStream: {
   (snapshot: Snapshot, limits?: DecodeLimits): Stream.Stream<Uint8Array, ImageFailure | ArgumentFailure>
 } = dual(
   (args) => args.length >= 2 || Predicate.hasProperty(args[0], SnapshotTypeId),
-  (snapshot, limits) =>
+  (snapshot: Snapshot, limits?: DecodeLimits) =>
     Stream.unwrap(Effect.map(
       optionalBudget("encodeSnapshotStream", limits),
       (budget) => Image.encodeSnapshotStream(snapshot, budget)
@@ -1860,7 +1860,7 @@ export const encodeSnapshot: {
   (snapshot: Snapshot, limits?: DecodeLimits): Effect.Effect<Uint8Array, ImageFailure | ArgumentFailure>
 } = dual(
   (args) => args.length >= 2 || Predicate.hasProperty(args[0], SnapshotTypeId),
-  (snapshot, limits) =>
+  (snapshot: Snapshot, limits?: DecodeLimits) =>
     Effect.flatMap(optionalBudget("encodeSnapshot", limits), (budget) => Image.encodeSnapshot(snapshot, budget)).pipe(
       Effect.mapError((error) => retargetFailure("encodeSnapshot", error))
     )
@@ -1971,7 +1971,7 @@ export const decodeSnapshotSink: (
 export const decodeSnapshot: {
   (limits: DecodeLimits): (input: Uint8Array) => Effect.Effect<Snapshot, ImageFailure | ArgumentFailure>
   (input: Uint8Array, limits: DecodeLimits): Effect.Effect<Snapshot, ImageFailure | ArgumentFailure>
-} = dual(2, (input, limits) => Stream.run(Stream.succeed(input), decodeSnapshotSink(limits)))
+} = dual(2, (input: Uint8Array, limits: DecodeLimits) => Stream.run(Stream.succeed(input), decodeSnapshotSink(limits)))
 
 const deltaLimits = (operation: string, limits?: SnapshotDeltaModel.SnapshotDeltaLimits) =>
   Effect.fromResult(decodeConfiguration(

@@ -90,7 +90,7 @@ const StoredDigest = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/))
 export const imageLimit = Effect.fnUntraced(function*(
   bytes: ByteSize.ByteSize,
   failures: StoreFailures,
-  field = "maxImageBytes"
+  field: string = "maxImageBytes"
 ) {
   const limit = ByteSize.toBigInt(bytes)
 

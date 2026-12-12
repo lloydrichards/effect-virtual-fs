@@ -17,7 +17,7 @@ import { type ArgumentFailure, type FsCode, type FsFailure, make as makeError, t
 import type { BytePath } from "./bytePath.js"
 import * as BytePathStorage from "./bytePath.js"
 
-export type PathInput = string | BytePath
+type PathInput = string | BytePath
 
 /** Filesystem error helpers; image/codec helpers remain community-owned. @internal */
 export namespace Errors {

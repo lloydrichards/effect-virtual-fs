@@ -9,8 +9,6 @@ import { Errors, Paths, type State, VolumeTestSeams } from "./model.js"
 import * as CallerWatch from "./callerWatchSelection.js"
 import type { CallerWatchSelection, Event, Link } from "./callerWatchSelection.js"
 
-export type { CallerWatchSelection } from "./callerWatchSelection.js"
-
 interface Mailbox<E> {
   readonly queue: Queue.Queue<V.Change, E | Cause.Done>
   overflowed: boolean

@@ -53,6 +53,7 @@ export default defineConfig({
       }
     ],
     "typescript/no-import-type-side-effects": "error",
+    "typescript/no-misused-promises": "error",
     "import/no-duplicates": "error",
     "import/no-self-import": "error",
     "import/no-empty-named-blocks": "error",
@@ -143,17 +144,14 @@ export default defineConfig({
       ),
       "rules": {
         "anti-slop-effect/no-package-spans": "error",
-        "typescript/no-misused-promises": "error",
+        "typescript/no-unnecessary-condition": ["error", { "allowConstantLoopConditions": "only-allowed-literals" }],
+        "typescript/no-unsafe-argument": "error",
+        "typescript/no-unsafe-assignment": "error",
         "typescript/no-unsafe-call": "error",
         "typescript/no-unsafe-member-access": "error",
         "typescript/no-unsafe-return": "error",
         "typescript/switch-exhaustiveness-check": "error"
       }
-    },
-    {
-      // These two error/protocol dispatchers still group known variants in their default branches.
-      "files": ["packages/core/src/internal/runtime.ts", "packages/nfs/src/internal/nfs4.ts"],
-      "rules": { "typescript/switch-exhaustiveness-check": "off" }
     },
     {
       "files": [

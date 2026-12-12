@@ -17,20 +17,11 @@ import { KeySecret, VolumeEpoch } from "./hex128.js"
 import * as Image from "./image.js"
 import * as LiveImage from "./liveImage.js"
 import * as MetadataDomain from "./metadata.js"
-import {
-  type CommitProvider as Provider,
-  Errors,
-  memoryCommitProvider,
-  Paths,
-  State,
-  VolumeTestSeams
-} from "./model.js"
+import { type CommitProvider, Errors, memoryCommitProvider, Paths, State, VolumeTestSeams } from "./model.js"
 import { compareOverlay, type ObservationEntry, type RawOverlayChange } from "./overlayDiff.js"
 import { makeVolume } from "./runtime.js"
 import * as Limits from "./volumeLimits.js"
 import { storedMetadata } from "./volumeState.js"
-
-export type CommitProvider<A> = Provider<A>
 
 export { memoryCommitProvider } from "./model.js"
 
@@ -207,7 +198,7 @@ export const makeOverlay = Effect.fnUntraced(function*(base: Snapshot, options?:
 
   const before = yield* observeChanges(value)
 
-  const summary = Effect.fnUntraced(function*(snapshot: Snapshot, includeTimestamps = false) {
+  const summary = Effect.fnUntraced(function*(snapshot: Snapshot, includeTimestamps?: boolean) {
     const after = yield* observeChanges(yield* Image.valueOf(snapshot))
 
     return publicChanges(compareOverlay(before, after, includeTimestamps))
