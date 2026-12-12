@@ -1,5 +1,9 @@
 # Bundle update log
 
+## 2026-12-12
+
+- Update the [validation policy](decisions/repository-validation.md) and [workflow](workflows/evidence-and-validation.md) for typed lint, library export checks and the production complexity report.
+
 ## 2026-12-11
 
 - Distinguish the D1 adapter shipped in persistence 0.12.0 from pending [hosted Cloudflare qualification](decisions/persistence-store-helpers.md).

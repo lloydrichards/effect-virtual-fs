@@ -25,11 +25,11 @@ sources:
     title: Tracing fixture and proposed import-aware guard
   - resource: https://github.com/lloydrichards/effect-virtual-fs/issues/385
     title: Vocabulary and syntax gate reassessment
-  - resource: ../../tools/oxlint/anti-slop/rules/no-runtime-typeof.ts
+  - resource: https://github.com/lloydrichards/effect-virtual-fs/blob/b88384c0944d871d7c3ff61705e7179e7de40f9a/tools/oxlint/anti-slop/rules/no-runtime-typeof.ts
     title: Runtime representation check matcher
-  - resource: ../../tools/oxlint/anti-slop/rules/no-shape-in-symbol-names.ts
+  - resource: https://github.com/lloydrichards/effect-virtual-fs/blob/b88384c0944d871d7c3ff61705e7179e7de40f9a/tools/oxlint/anti-slop/rules/no-shape-in-symbol-names.ts
     title: Symbol substring matcher
-  - resource: ../../tools/oxlint/anti-slop/rules/no-conditional-empty-object-spread.ts
+  - resource: https://github.com/lloydrichards/effect-virtual-fs/blob/b88384c0944d871d7c3ff61705e7179e7de40f9a/tools/oxlint/anti-slop/rules/no-conditional-empty-object-spread.ts
     title: Empty-object spread matcher
   - resource: ../../tools/checks/repository.mjs
     title: Runtime checks for the manifest exports contract
@@ -39,7 +39,7 @@ sources:
     title: Bounded unused-export investigation
   - resource: https://home-lab.tailc118cc.ts.net/reports/_releases/261117_effect-virtual-fs_static-analysis-audit/623afbe0625d43788544bd65325e717d/index.html
     title: Private static-analysis report with source excerpts and replayable probes
-generated: { by: codex/okf, at: "2026-11-17T21:52:20+01:00" }
+generated: { by: codex/okf, at: "2026-12-12T19:08:00+01:00" }
 ---
 
 # Static analysis policy opportunities
@@ -96,7 +96,7 @@ library implementations, while allowing consuming applications, tests and genera
 
 ## Vocabulary and syntax gates
 
-The three rules are errors in the current root configuration. Isolated probes on checkout `812957e3` used
+The three rules were errors in the audited configuration. Isolated probes on checkout `812957e3` used
 Bun 1.4.4 and Oxlint 1.92.0. The probes exercise matcher behavior. They do not establish that any rejected snippet
 causes a runtime failure.
 
@@ -109,18 +109,17 @@ causes a runtime failure.
 Enabling `allowInTypeGuards` suppressed the predicate diagnostic alone. Known-union narrowing and diagnostic
 formatting still reported. In production, `flagsOf` already narrows Node's string/number open flags and then validates
 the numeric mask. In manifest tooling, `publicEntries` checks that export maps and targets are objects and validates
-their declaration and import paths. Its existing suppressions allow those runtime checks. A replacement boundary
+their declaration and import paths. The audited configuration required suppressions for those runtime checks. A replacement boundary
 rule would need evidence that it detects missing validation while accepting these checks. An expression or identifier
 alone does not identify such a boundary.
 
 The trial emitted eight warnings and exited zero. Adding `--deny-warnings` preserved the eight diagnostics and
 changed the exit code to one. If reviewers still want these style suggestions, run them explicitly with a separate
-configuration and collect the findings outside CI. This report proposes the dispositions. The root rules and file
-overrides remain in force until a reviewed policy change.
+configuration and collect the findings outside CI. The [repository validation policy](../decisions/repository-validation.md) adopts the three proposed retirements.
 
 ### Reproduce the vocabulary probes
 
-From the repository root after the frozen install, create an isolated fixture and lint configuration.
+To reproduce the historical findings, use checkout `812957e3` with its frozen install. From that repository root, create the fixture and lint configuration.
 
 ```sh
 mkdir -p .cache/lint-vocabulary
@@ -178,8 +177,7 @@ build prerequisites and runtime qualification.
 
 ## Tool choices and rejected shortcuts
 
-The installed stack already provides typed TypeScript and Effect lint. No demonstrated gap justifies adding a second typed
-linter, a second dependency graph checker, or a package-analysis suite alongside the existing checks. API-diff tooling remains
+Oxlint owns type-aware TypeScript and Effect checks. Fallow examines library exports and reports complexity under the [current validation policy](../decisions/repository-validation.md). API-diff tooling remains
 deferred until a missed compatibility change shows value beyond generated API documentation and consumer contracts.
 
 A no-DOM consumer gate is not compatible with the inspected Effect 4.1.4 declarations. Isolated consumers importing only
@@ -187,7 +185,7 @@ Effect fail without DOM declarations and pass with them under both selected comp
 on browser runtime behavior. Revisit upstream declaration support before adding that gate; do not hide the failure through
 `skipLibCheck` or synthetic globals.
 
-Knip is a conditional NFS pilot, not an adopted dependency. Public export maps must remain entry roots even when no local
+The earlier Knip pilot examined NFS internals. Fallow now supplies the production export analysis. Public export maps must remain entry roots even when no local
 caller imports them. Compare production and test-inclusive reachability, account for generated and computed entries, and
 measure useful findings against configuration cost. One unused internal helper does not justify a repository-wide gate.
 

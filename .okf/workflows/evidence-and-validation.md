@@ -10,6 +10,8 @@ sources:
     title: Pull request validation workflow
   - resource: ../../tools/checks/validate.mjs
     title: Shared local and CI validation sequence
+  - resource: ../../tools/checks/lint-edit.mjs
+    title: Changed-file Oxlint feedback after a Codex patch
   - resource: ../../.husky/pre-commit
     title: Staged formatting hook
   - resource: ../../.husky/pre-push
@@ -36,7 +38,7 @@ sources:
   - id: sqlite-vm-gate
     resource: ../../packages/persistence/scripts/utm-vm-crash-gate.sh
     title: Local UTM guest OS hard-stop gate
-generated: { by: codex/okf, at: "2026-12-07T21:17:00+01:00" }
+generated: { by: codex/okf, at: "2026-12-12T19:08:00+01:00" }
 ---
 
 # Evidence and validation
@@ -74,7 +76,10 @@ flowchart TD
 build, lint, Effect diagnostics, type checking, tests, documentation, packed consumers and generated-reference verification.
 Build before type-aware lint and consumer checks because packages export declarations from `dist`.
 
-- `bun run check` is the fast read-only repository gate. `bun run lint` runs Oxlint only.
+- `bun run check` is the fast read-only repository gate. After a build, `bun run lint` runs type-aware Oxlint.
+  Codex runs the same rules on edited JavaScript and TypeScript files after a patch. Rebuild when exported declarations change.
+- `bun run lint:dead` checks the published libraries for unused files and exports. `bun run lint:complexity` reports
+  production complexity for review. Use the reported file and function to inspect the underlying code.
 - `bun run lint:effects` discovers applicable workspaces and accepts a workspace directory or package name for a focused run.
 - `bun run type-check` checks the typed Oxlint configuration, lint implementation and workspace type contracts. Preview qualification retains its scoped
   type, regeneration and standalone schema-consumer checks.

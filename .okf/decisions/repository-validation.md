@@ -11,6 +11,10 @@ sources:
     title: Shared Effect diagnostic policy and scoped exceptions
   - resource: ../../oxlint.config.ts
     title: Native Oxlint configuration derived from the shared diagnostic policy
+  - resource: ../../tools/checks/library-exports.mjs
+    title: Production library export checks
+  - resource: ../../.fallowrc.json
+    title: Fallow entry points and production scope
   - resource: ../../tools/checks/effects.mjs
     title: Workspace-derived Effect diagnostics
   - resource: ../../tools/checks/boundaries.mjs
@@ -33,7 +37,7 @@ sources:
     title: Custom rule provenance and local contract
   - resource: ../../packages/effect-preview/upstream/manifest.json
     title: Imported engine provenance
-generated: { by: codex/okf, at: "2026-11-17T20:40:23+00:00" }
+generated: { by: codex/okf, at: "2026-12-12T19:08:00+01:00" }
 ---
 
 # Repository validation policy
@@ -93,6 +97,15 @@ These transformations require code review and have no automatic fixes.
 Root Oxlint rejects unused disable directives. Keep suppressions scoped to the rules that report a diagnostic on that code.
 Remove stale rule names when an override already allows the operation. The suppression fixtures exercise the root
 configuration on library, test, tooling, and generated paths, including whether lint processes each file.
+
+Lint permits domain names such as `Shape`, ordinary `typeof` narrowing, and conditional property omission. Use Schema or
+explicit validation at input boundaries. Typed promise checks catch an async callback passed to a synchronous API.
+For switches over a finite union, review the intended result for every case before requiring exhaustiveness in a file.
+
+Use Fallow to check unused files, value exports and type exports in handwritten library source. Treat published package
+entry points as roots, including subpaths consumed outside this repository. Generated preview source has its own
+qualification. Report production complexity independently so reviewers can assess whether a change to a large function
+would improve its contract or its tests.
 
 ## Share Effect diagnostic configuration
 

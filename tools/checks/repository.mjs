@@ -143,7 +143,6 @@ export function publicEntries(workspace) {
 
   if (entries === undefined) return []
 
-  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Reject unsupported manifest encodings rather than silently skipping public APIs.
   if (entries === null || typeof entries !== "object" || Array.isArray(entries)) {
     throw new Error(`${workspace.directory}: unsupported exports map; use explicit typed subpaths`)
   }
@@ -158,14 +157,12 @@ export function publicEntries(workspace) {
         `${workspace.directory}: unsupported public export ${subpath}; use dist declarations and a matching import target`
       )
 
-    // oxlint-disable anti-slop/no-runtime-typeof -- Public TS entries must have the supported declaration/import condition pair.
     if (
       typeof target !== "object" || Array.isArray(target) || typeof target.types !== "string" ||
       typeof target.import !== "string"
     ) {
       throw unsupported()
     }
-    // oxlint-enable anti-slop/no-runtime-typeof
 
     if (
       (subpath !== "." && !subpath.startsWith("./")) || subpath.includes("*") ||
@@ -204,7 +201,6 @@ export async function validateInventory(workspaces, directory = root, registry =
     const { manifest, policy } = workspace
     const prefix = workspace.directory
 
-    // oxlint-disable-next-line anti-slop/no-runtime-typeof -- A manifest without a package name cannot participate in dependency validation.
     if (typeof manifest.name !== "string" || manifest.name.trim().length === 0) {
       errors.push(`${prefix}: missing workspace package name`)
     }

@@ -20,7 +20,6 @@ void test("serves the built workbench and compiles and runs its starter program 
   const probe = createServer().listen(0, "127.0.0.1")
   await once(probe, "listening")
   const address = probe.address()
-  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Node returns a TCP address or a Unix socket path.
   assert.ok(address && typeof address !== "string")
   probe.close()
   await once(probe, "close")

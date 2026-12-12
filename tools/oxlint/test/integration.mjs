@@ -58,6 +58,43 @@ export const payload = { _tag: "Missing", reason: "example" }
     "Public contracts apply only to the public library file and tag construction excludes the test file"
   )
 
+  const shapeFile = "packages/core/src/geometry.ts"
+  const validFile = "packages/core/src/describe.ts"
+  const invalidFile = "packages/core/src/read.ts"
+
+  const typed = await lintRootFixtures({
+    [shapeFile]: "export interface Shape { readonly area: number }\n",
+    [validFile]: `import type { Shape as Geometry } from "./geometry.js"
+
+export const describe = (figure: Geometry, value: string | number, withArea: boolean) => ({
+  label: typeof value === "string" ? value : String(value),
+  ...(withArea ? { area: figure.area } : {})
+})
+`,
+    [invalidFile]: `declare const write: () => Promise<void>
+
+declare const onClose: (callback: () => void) => void
+
+onClose(write)
+
+export function mode(kind: "file" | "directory") {
+  switch (kind) {
+    case "file": return 1
+    default: return 0
+  }
+}
+`
+  })
+
+  assert.deepEqual(typed.participants, [shapeFile, validFile, invalidFile].sort())
+  assert.deepEqual(
+    typed.diagnostics.map(({ filename, code }) => `${filename} ${code}`).sort(),
+    [
+      `${invalidFile} typescript(no-misused-promises)`,
+      `${invalidFile} typescript(switch-exhaustiveness-check)`
+    ]
+  )
+
   const directory = await mkdtemp(path.join(tmpdir(), "vfs-custom-lint-integration-"))
 
   try {
