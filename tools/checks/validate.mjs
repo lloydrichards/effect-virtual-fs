@@ -5,6 +5,7 @@ const phases = [
   { name: "Repository checks", command: ["bun", "run", "check"] },
   { name: "Build", command: ["bun", "run", "build"] },
   { name: "Lint", command: ["bun", "run", "lint"] },
+  { name: "Library exports", command: ["bun", "run", "lint:dead"] },
   { name: "Effect diagnostics", command: ["bun", "run", "lint:effects"] },
   { name: "Types", command: ["bun", "run", "type-check"] },
   { name: "Tests", command: ["bun", "run", "test"] },

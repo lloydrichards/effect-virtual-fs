@@ -101,7 +101,8 @@ configuration on library, test, tooling, and generated paths, including whether 
 
 Lint permits domain names such as `Shape`, ordinary `typeof` narrowing, and conditional property omission. Use Schema or
 explicit validation at input boundaries. Typed promise checks catch an async callback passed to a synchronous API.
-For switches over a finite union, review the intended result for every case before requiring exhaustiveness in a file.
+Handwritten library source also checks exhaustiveness, unsafe uses of `any`, and unnecessary conditions. Literal
+infinite loops are permitted. Retain validation of runtime input and explain any type-analysis exception at the check.
 
 Use Fallow to check unused files, value exports and type exports in handwritten library source. Treat published package
 entry points as roots, including subpaths consumed outside this repository. Generated preview source has its own

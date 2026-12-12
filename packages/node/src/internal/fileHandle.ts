@@ -385,7 +385,7 @@ export class NodeFileHandle {
         buffer,
         0,
         buffer.byteLength,
-        position === null || position === undefined || position === -1 ? null : at + BigInt(total)
+        position === null || position === -1 ? null : at + BigInt(total)
       )
 
       total += count
@@ -410,7 +410,7 @@ export class NodeFileHandle {
           buffer,
           0,
           buffer.byteLength,
-          position === null || position === undefined || position === -1 ? null : at + BigInt(total)
+          position === null || position === -1 ? null : at + BigInt(total)
         )
 
         total += count

@@ -100,7 +100,7 @@ export const bind = Effect.fnUntraced(
       })
     )
 
-    if (closed) return yield* Effect.interrupt
+    if (Predicate.isTagged(parent.state, "Closed")) return yield* Effect.interrupt
 
     const caller = yield* runtime.owner.authorize({
       credentials: options?.identity === undefined

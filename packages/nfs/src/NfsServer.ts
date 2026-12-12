@@ -606,14 +606,14 @@ const make = (
     }
 
     if (
-      !networked && (
-        options.peer !== undefined || options.allowNonLoopback !== undefined || options.acceptedFlavors !== undefined
-      )
+      !networked && [options.peer, options.allowNonLoopback, options.acceptedFlavors].some(Predicate.isNotUndefined)
     ) {
       return yield* configurationError("options", "networked options require a policy")
     }
 
-    if (options.allowNonLoopback !== undefined && !options.allowNonLoopback) {
+    const allowNonLoopback: unknown = options.allowNonLoopback
+
+    if (allowNonLoopback !== undefined && !allowNonLoopback) {
       return yield* configurationError("allowNonLoopback", "expected true or omission")
     }
 

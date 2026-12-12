@@ -339,6 +339,7 @@ export const layer = (options: Options): Layer.Layer<
             if (Exit.isFailure(written)) {
               if (Cause.hasInterrupts(written.cause)) return yield* Effect.failCause(written.cause).pipe(Effect.orDie)
 
+              // oxlint-disable-next-line typescript/no-unnecessary-condition -- The yielded transaction sets this flag before attempting COMMIT.
               return !attemptedCommit && Exit.isSuccess(rolledBack)
                 ? Protocol.WriteResult.Rejected({ cause: written.cause })
                 : Protocol.WriteResult.Unknown({ cause: written.cause })
