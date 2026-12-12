@@ -11,6 +11,10 @@ sources:
     title: Shared Effect diagnostic policy and scoped exceptions
   - resource: ../../oxlint.config.ts
     title: Native Oxlint configuration derived from the shared diagnostic policy
+  - resource: ../../tools/checks/library-exports.mjs
+    title: Production library export checks
+  - resource: ../../.fallowrc.json
+    title: Fallow entry points and production scope
   - resource: ../../tools/checks/effects.mjs
     title: Workspace-derived Effect diagnostics
   - resource: ../../tools/checks/boundaries.mjs
@@ -33,7 +37,7 @@ sources:
     title: Custom rule provenance and local contract
   - resource: ../../packages/effect-preview/upstream/manifest.json
     title: Imported engine provenance
-generated: { by: codex/okf, at: "2026-11-17T20:40:23+00:00" }
+generated: { by: codex/okf, at: "2026-12-12T19:08:00+01:00" }
 ---
 
 # Repository validation policy
@@ -71,7 +75,7 @@ Prefer `unknown` for raw input. Schema decoders and type predicates may accept i
 can narrow the caller's value, and inline and named object contracts can express the same type. The blocking
 `no-widen-then-assert` rule detects a local known value that is widened and later reasserted. Run
 `bun run lint:audit-boundaries -- <path>` to review broad annotations and functions that return raw input unchanged.
-The audit emits warnings and exits successfully when it finds them.
+The audit reports findings as errors and runs on demand.
 
 Require descriptions, stable-semver `@since` values and nonempty categories on public declarations. Members inherit metadata
 from their owning declarations; re-exports require an inventoried public defining module. Validate supplied stability tags, but do
@@ -90,16 +94,26 @@ measurements warrant it. A rewrite must preserve sparse slots, callback order, c
 each callback. Use `Reflect.get` when the operation needs an explicit receiver, such as a proxy forwarding to an accessor.
 These transformations require code review and have no automatic fixes.
 
-Root Oxlint rejects unused disable directives. Keep suppressions scoped to the rules that report a diagnostic on that code.
+Enabled Oxlint rules report errors. Root Oxlint rejects unused disable directives. Keep suppressions scoped to the rules
+that report a diagnostic on that code.
 Remove stale rule names when an override already allows the operation. The suppression fixtures exercise the root
 configuration on library, test, tooling, and generated paths, including whether lint processes each file.
+
+Lint permits domain names such as `Shape`, ordinary `typeof` narrowing, and conditional property omission. Use Schema or
+explicit validation at input boundaries. Typed promise checks catch an async callback passed to a synchronous API.
+For switches over a finite union, review the intended result for every case before requiring exhaustiveness in a file.
+
+Use Fallow to check unused files, value exports and type exports in handwritten library source. Treat published package
+entry points as roots, including subpaths consumed outside this repository. Generated preview source has its own
+qualification. Report production complexity independently so reviewers can assess whether a change to a large function
+would improve its contract or its tests.
 
 ## Share Effect diagnostic configuration
 
 The shared TypeScript preset owns Effect diagnostic severities and per-file exceptions. The editor keeps language-service
 `diagnostics: false` because Oxlint owns interactive reporting. The dedicated diagnostic runner reads the same plugin settings
-and enables diagnostics only for its pass. Oxlint's typed configuration derives native rule names and scoped severity overrides
-from that policy; do not maintain another independent severity list in the runner.
+and enables diagnostics only for its pass. Oxlint derives native rule names and severities from that policy. Both passes use
+the same experimental API allowlists.
 
 Use untraced Effect function suggestions for library work. Require `effectFnOpportunity`, `lazyEffect` and `allOfMapToForEach`.
 Retain the existing opt-outs for native array/record/string APIs, global JSON, structural Schema classes, error payload names,
@@ -108,16 +122,14 @@ source rewrites. Keep the Result conversions, nominal branding and published err
 or compatibility work.
 
 Unstable API usage remains disabled, matching the upstream tooling reference and the repository's pinned Effect dependencies.
-Experimental APIs remain checked outside the existing core preview boundary. Scope its exception to the internal runtime,
-synchronous adapter, durable storage, volume-watch bridge and preview-runtime contract test. The synchronous adapter alone
-also permits nested Effect runners because its checked synchronous region implements the native filesystem boundary. Do not
-replace these runners merely to satisfy a generic diagnostic or widen the exception to other modules.
+Experimental API use is an error. Allow modules by the name reported by Effect. The core preview adapters use the preview
+filesystem module, and the runtime and synchronous adapters also use preview DateTime. The preview schema consumer check
+uses Effect Codegen. Scope each allowlist to its consuming files.
 
 Language-service override paths are relative to each workspace's tsconfig. All inventoried workspaces are two directories below
-the repository root, so explicit `../../packages/core/...` paths identify the owning files. The native configuration translates
-those paths to repository-relative paths. Use file patterns ending in actual filenames or file extensions; directory-only glob
-patterns do not reliably select files in the TypeScript matcher. A policy regression must retain correctness errors inside the
-excepted file and experimental-API warnings outside it.
+the repository root, so explicit `../../packages/core/...` paths identify the owning files. Use file patterns ending in actual
+filenames or file extensions. Fixtures check that an allowed module still errors outside its approved files and that unapproved
+experimental APIs and other correctness errors still surface in those files.
 
 Pin `@effect/tsgo` with compatible TypeScript, Oxlint and oxlint-tsgolint versions. Installation patches both the compiler and
 Oxlint through `prepare`; do not introduce a separate compiler version or experimental tsrs backend as part of a tooling update.

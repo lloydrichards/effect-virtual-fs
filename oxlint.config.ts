@@ -1,4 +1,4 @@
-import { effectNative, recommended } from "@effect/tsgo/oxlint-presets"
+import { effectNative, strict } from "@effect/tsgo/oxlint-presets"
 import { defineConfig } from "oxlint"
 import compiler from "./packages/config-typescript/base.json" with { type: "json" }
 
@@ -10,17 +10,23 @@ if (languageService === undefined) throw new Error("Missing shared Effect langua
 
 // Native rule names use kebab-case; the language service uses camelCase.
 const diagnosticRules = (severities: Record<string, string>) => {
-  const entries: Array<[string, "off" | "warn" | "error"]> = Object.entries(severities).map(([name, severity]) => [
+  const entries: Array<[string, "off" | "error"]> = Object.entries(severities).map(([name, severity]) => [
     `effecttsgo/${name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`,
-    severity === "off" ? "off" : severity === "error" ? "error" : "warn"
+    severity === "error" ? "error" : "off"
   ])
 
   return Object.fromEntries(entries)
 }
 
+const presetErrors = Object.fromEntries(
+  Object.entries({ ...strict.rules, ...effectNative.rules })
+    .filter(([, severity]) => severity === "warn")
+    .map(([rule]) => [rule, "error"])
+)
+
 export default defineConfig({
   "extends": [
-    recommended,
+    strict,
     effectNative
   ],
   "options": {
@@ -38,6 +44,7 @@ export default defineConfig({
     }
   ],
   "rules": {
+    ...presetErrors,
     ...diagnosticRules(languageService.diagnosticSeverity),
     "typescript/consistent-type-imports": [
       "error",
@@ -104,14 +111,11 @@ export default defineConfig({
     "oxc/no-accumulating-spread": "error",
     "anti-slop/no-reduce-accumulator-copy": "error",
     "anti-slop/no-chained-type-assertions": "error",
-    "anti-slop/no-conditional-empty-object-spread": "error",
     "anti-slop/no-module-mocking": "error",
     "anti-slop/no-object-parameters": "error",
     "anti-slop/no-reflect-apply": "error",
-    "anti-slop/no-runtime-typeof": "error",
     "anti-slop/require-public-effect-fn-signature": "error",
     "anti-slop/require-public-internal-alias-type": "error",
-    "anti-slop/no-shape-in-symbol-names": "error",
     "anti-slop/no-unknown-returns": "error",
     "anti-slop/no-unknown-type-aliases": "error",
     "anti-slop/no-unsafe-dictionary-type": "error",
@@ -138,8 +142,18 @@ export default defineConfig({
         policy.kind === "library" ? [`${workspace}/src/**/*.{ts,tsx}`] : []
       ),
       "rules": {
-        "anti-slop-effect/no-package-spans": "error"
+        "anti-slop-effect/no-package-spans": "error",
+        "typescript/no-misused-promises": "error",
+        "typescript/no-unsafe-call": "error",
+        "typescript/no-unsafe-member-access": "error",
+        "typescript/no-unsafe-return": "error",
+        "typescript/switch-exhaustiveness-check": "error"
       }
+    },
+    {
+      // These two error/protocol dispatchers still group known variants in their default branches.
+      "files": ["packages/core/src/internal/runtime.ts", "packages/nfs/src/internal/nfs4.ts"],
+      "rules": { "typescript/switch-exhaustiveness-check": "off" }
     },
     {
       "files": [
@@ -265,11 +279,7 @@ export default defineConfig({
         "effecttsgo/async-function": "off",
         "eslint/no-console": "off"
       }
-    },
-    ...languageService.overrides.map((override) => ({
-      files: override.include.map((file) => file.replace(/^\.\.\/\.\.\//, "")),
-      rules: diagnosticRules(override.options.diagnosticSeverity)
-    }))
+    }
   ],
   "ignorePatterns": [
     "packages/effect-preview/src/**",

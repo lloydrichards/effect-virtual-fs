@@ -17,6 +17,7 @@ Installed plugin entry points:
 
 Intentional local policy deviations:
 
+- Domain names such as `Shape`, runtime `typeof` checks, and conditional object spreads are allowed. Their spelling alone cannot establish a filesystem contract violation.
 - `no-service-constructor-imports` is removed because Effect routinely imports ordinary `make*` factories across module boundaries; the rule inferred service ownership from names alone.
 - Native typed rules own direct catch-tag dispatch. The custom rules recognize imported Effect handlers, report caught `reason` dispatch separately, and report one diagnostic for a same-subject chain of tag ternaries.
 - `no-manual-tagged-construction` accepts `_tag` inside `systemError(...)` options because the installed Effect API requires that field.

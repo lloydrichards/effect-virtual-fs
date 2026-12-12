@@ -22,14 +22,17 @@ const runDiagnostics = async (args, directory) => {
   return JSON.parse(stdout).diagnostics
 }
 
-test("should enforce channel contracts and preserve narrow exceptions in both Effect checks", async () => {
+test("should enforce channel contracts and allow approved experimental modules in both Effect checks", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "vfs-effect-policy-"))
   const workspace = "packages/core"
   const fixturePath = (file) => path.join(directory, workspace, file)
+  const preview = "node_modules/@effect-vfs/effect-preview"
+  const previewModule = "virtual-file-system/VirtualFileSystem"
 
   try {
     await mkdir(fixturePath("src/internal"), { recursive: true })
-    await mkdir(fixturePath("node_modules"))
+    await mkdir(fixturePath(`${preview}/virtual-file-system`), { recursive: true })
+    await mkdir(path.join(directory, "packages/config-typescript"))
     await mkdir(path.join(directory, "tools/oxlint"), { recursive: true })
 
     const require = createRequire(path.join(root, workspace, "package.json"))
@@ -49,24 +52,43 @@ test("should enforce channel contracts and preserve narrow exceptions in both Ef
       ),
       writeFile(fixturePath("package.json"), JSON.stringify({ name: "@test/effect-policy", type: "module" })),
       writeFile(
+        fixturePath(`${preview}/package.json`),
+        JSON.stringify({
+          name: "@effect-vfs/effect-preview",
+          type: "module",
+          exports: { [`./${previewModule}`]: `./${previewModule}.d.ts` }
+        })
+      ),
+      writeFile(
+        fixturePath(`${preview}/${previewModule}.d.ts`),
+        "/** @stability experimental */\nexport declare const approvedValue: number\n"
+      ),
+      writeFile(path.join(directory, "packages/config-typescript/base.json"), JSON.stringify(compiler)),
+      writeFile(
         fixturePath("tsconfig.json"),
         JSON.stringify({
-          extends: path.join(root, "packages/config-typescript/base.json"),
+          extends: "../config-typescript/base.json",
           include: ["src/**/*.ts"]
         })
       )
     ])
 
-    const experimentalImport = `
-import { Effect } from "effect"
+    const previewImport = `
+import { approvedValue } from "@effect-vfs/effect-preview/${previewModule}"
+
+export const previewValue = approvedValue
+`
+
+    const unapprovedUse = `
 import { value } from "../experimental.js"
 
-export const nested = Effect.gen(function*() {
-  const number = yield* Effect.succeed(value)
-  yield* Effect.yieldNow
+export const experimentalValue = value
+`
 
-  return number + Effect.runSync(Effect.succeed(1))
-})
+    const invalidError = `
+import { Effect } from "effect"
+
+export const broken = Effect.fail<unknown>("failure")
 `
 
     const files = {
@@ -120,9 +142,9 @@ export const unknownSuccess = Effect.succeed(input)
 export const typedTry = Effect.try({ try: mayThrow, catch: (cause) => new ReadFailure({ cause }) })
 `,
       "src/experimental.ts": "/** @stability experimental */\nexport const value = 1\n",
-      "src/internal/outside.ts": experimentalImport,
-      "src/internal/runtime.ts": experimentalImport + "\nexport const broken = Effect.fail<unknown>(\"failure\")\n",
-      "src/internal/synchronous.ts": experimentalImport + "\nexport const broken = Effect.fail<unknown>(\"failure\")\n"
+      "src/internal/outside.ts": previewImport,
+      "src/internal/runtime.ts": previewImport + unapprovedUse + invalidError,
+      "src/internal/synchronous.ts": previewImport + invalidError
     }
 
     await Promise.all(Object.entries(files).map(([file, source]) => writeFile(fixturePath(file), source)))
@@ -161,25 +183,19 @@ export const typedTry = Effect.try({ try: mayThrow, catch: (cause) => new ReadFa
     ]
 
     const checks = [
-      {
-        diagnostics: native.map(({ code, filename, severity }) => ({
-          rule: code.replace(/^effecttsgo\((.+)\)$/, "$1"),
-          file: path.basename(filename),
-          severity
-        })),
-        nestedRunnerSeverity: "warning"
-      },
-      {
-        diagnostics: standalone.map(({ name, file, severity }) => ({
-          rule: name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`),
-          file: path.basename(file),
-          severity
-        })),
-        nestedRunnerSeverity: "message"
-      }
+      native.map(({ code, filename, severity }) => ({
+        rule: code.replace(/^effecttsgo\((.+)\)$/, "$1"),
+        file: path.basename(filename),
+        severity
+      })),
+      standalone.map(({ name, file, severity }) => ({
+        rule: name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`),
+        file: path.basename(file),
+        severity
+      }))
     ]
 
-    for (const { diagnostics, nestedRunnerSeverity } of checks) {
+    for (const diagnostics of checks) {
       const rulesIn = (file) =>
         diagnostics.filter((diagnostic) => diagnostic.file === file)
           .map(({ rule, severity }) => `${rule}:${severity}`)
@@ -187,13 +203,10 @@ export const typedTry = Effect.try({ try: mayThrow, catch: (cause) => new ReadFa
 
       expect(rulesIn("invalid.ts")).toEqual(channelErrors)
       expect(rulesIn("valid.ts")).toEqual([])
-      expect(rulesIn("outside.ts")).toEqual([
-        "experimental-api-usage:warning",
-        `run-effect-inside-effect:${nestedRunnerSeverity}`
-      ])
+      expect(rulesIn("outside.ts")).toEqual(["experimental-api-usage:error"])
       expect(rulesIn("runtime.ts")).toEqual([
         "any-unknown-in-error-context:error",
-        `run-effect-inside-effect:${nestedRunnerSeverity}`
+        "experimental-api-usage:error"
       ])
       expect(rulesIn("synchronous.ts")).toEqual(["any-unknown-in-error-context:error"])
     }
