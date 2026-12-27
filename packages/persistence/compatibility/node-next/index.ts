@@ -67,7 +67,7 @@ export const d1Provided = (db: D1Client.D1ClientConfig["db"]) => d1.pipe(Layer.p
 export const rejectD1Session = (db: D1Client.D1ClientConfig["db"]) =>
   D1Client.layer({
     // @ts-expect-error Sessions can route reads to replicas and are not accepted in v1.
-    db: db.withSession()
+    db: db.withSession() // oxlint-disable-line typescript/no-unsafe-class-instance-assignment -- Negative session type check.
   })
 
 D1LiveImageStore.layer({

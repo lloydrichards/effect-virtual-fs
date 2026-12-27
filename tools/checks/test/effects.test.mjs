@@ -103,6 +103,9 @@ declare const layer: Layer.Layer<"service", "failure", "dependency">
 
 declare const mayThrow: () => number
 
+// @ts-expect-error The Effect diagnostic must also catch the omitted failure.
+export const missingError: Effect.Effect<string, never, "dependency"> = task
+
 // SAFETY: Intentionally erase an Effect error to exercise diagnostic policy.
 export const erasedEffect = task as Effect.Effect<string, never, "dependency">
 
@@ -138,6 +141,8 @@ export const preserveChannels = <A, E, R>(source: Effect.Effect<A, E, R>): Effec
 export const decode = Schema.decodeUnknownEffect(Schema.String)
 
 export const unknownSuccess = Effect.succeed(input)
+
+export const inRange = (n: number) => n >= 0 && n <= 255
 
 export const typedTry = Effect.try({ try: mayThrow, catch: (cause) => new ReadFailure({ cause }) })
 `,
@@ -177,6 +182,7 @@ export const typedTry = Effect.try({ try: mayThrow, catch: (cause) => new ReadFa
       "any-unknown-in-error-context:error",
       "any-unknown-in-error-context:error",
       "effect-try-without-catch:error",
+      "missing-effect-error:error",
       "unsafe-effect-type-assertion:error",
       "unsafe-effect-type-assertion:error",
       "unsafe-effect-type-assertion:error"

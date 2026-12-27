@@ -9,6 +9,7 @@ import {
   type ModuleDeclaration,
   Node,
   Project,
+  SyntaxKind,
   type TypeAliasDeclaration,
   type VariableStatement
 } from "ts-morph"
@@ -32,7 +33,7 @@ const isDocumentedDeclaration = (node: Node): node is PublicDeclaration =>
   Node.isModuleDeclaration(node)
 
 const declarationNames = (node: PublicDeclaration): Array<string> =>
-  Node.isVariableStatement(node)
+  node.isKind(SyntaxKind.VariableStatement)
     ? node.getDeclarations().map((declaration) => declaration.getName())
     : [node.getName() ?? "default"]
 
@@ -115,7 +116,7 @@ export const checkPublicSource = (
 
   if (path.posix.basename(filename) === "index.ts") {
     for (const statement of source.getStatements()) {
-      if (!Node.isExportDeclaration(statement)) {
+      if (!statement.isKind(SyntaxKind.ExportDeclaration)) {
         failures.push(`${filename}:${statement.getStartLineNumber()}: root barrels contain reexports only`)
       }
     }

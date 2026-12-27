@@ -38,7 +38,7 @@ sources:
   - id: sqlite-vm-gate
     resource: ../../packages/persistence/scripts/utm-vm-crash-gate.sh
     title: Local UTM guest OS hard-stop gate
-generated: { by: codex/okf, at: "2026-12-12T19:08:00+01:00" }
+generated: { by: codex/okf, at: "2026-12-27T23:20:19+01:00" }
 ---
 
 # Evidence and validation
@@ -90,7 +90,7 @@ Build before type-aware lint and consumer checks because packages export declara
   It runs examples with expected output, including the marked Getting Started snippet, and validates internal links and
   fragments in the prerendered HTML. Build the docs before running this command. Mark a runnable guide snippet with
   `{/* checked-example */}` immediately before the TypeScript fence and put the published output in the next `text` fence. Docs build and dev commands do not implicitly run this validation suite.
-- The packed-consumer phase imports published exports with TypeScript 5.9.3 and 7.0.2. Core's inference assertions live in
+- The packed-consumer phase imports published exports with TypeScript 5.9.3 and 7.1.2. Core's inference assertions live in
   its existing NodeNext consumer fixture. Those compiler versions are qualified separately, not as a continuous range.
 - The final generated-reference check requires intended API page changes to be committed. While editing, review the
   generated diff and verify regeneration is repeatable before committing it.

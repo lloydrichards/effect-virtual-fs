@@ -197,7 +197,7 @@ describe.skipIf(process.env["VFS_D1_TEST"] !== "1")("D1 integration", () => {
 
         const client = yield* D1Client.make({
           // @ts-expect-error Deliberately supply a session to exercise JavaScript admission.
-          db: binding
+          db: binding // oxlint-disable-line typescript/no-unsafe-class-instance-assignment -- Intentionally invalid D1 binding.
         }).pipe(Effect.provide(Reactivity.layer))
 
         const error = yield* Effect.flip(Layer.buildWithScope(

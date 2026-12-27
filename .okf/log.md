@@ -2,6 +2,8 @@
 
 ## 2026-12-27
 
+- Qualify [packed consumers](workflows/evidence-and-validation.md) with TypeScript 7.1.2 and 5.9.3. Keep native numeric operations in the [shared diagnostic policy](decisions/repository-validation.md).
+
 - Update the [Code Mode example](architecture/codemode-example.md) and the [memory host check](contracts/memory-adapter-compatibility.md) to Effect 4.2.2.
 
 ## 2026-12-12

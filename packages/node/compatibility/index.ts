@@ -34,16 +34,12 @@ export const directories = async (
   const nullNames: Array<string> = await value.readdir("/", { encoding: null })
   const byteNames: Array<Buffer> = value.readdirSync("/", { encoding: "buffer" })
   const asyncByteNames: Array<Buffer> = await value.readdir("/", { encoding: "buffer" })
-  const entries: Array<Dirent> = value.readdirSync("/", { withFileTypes: true })
-  const textEntries: Array<Dirent> = await value.readdir("/", { withFileTypes: true, encoding: "utf8" })
-  const byteEntries: Array<Dirent<Buffer>> = value.readdirSync("/", { withFileTypes: true, encoding: "buffer" })
-  const asyncByteEntries: Array<Dirent<Buffer>> = await value.readdir("/", { withFileTypes: true, encoding: "buffer" })
+  const entries = value.readdirSync("/", { withFileTypes: true })
+  const textEntries = await value.readdir("/", { withFileTypes: true, encoding: "utf8" })
+  const byteEntries = value.readdirSync("/", { withFileTypes: true, encoding: "buffer" })
+  const asyncByteEntries = await value.readdir("/", { withFileTypes: true, encoding: "buffer" })
   const dynamicEntries = await value.readdir("/", { withFileTypes: true, encoding })
   const dynamic = value.readdirSync("/", { withFileTypes, encoding })
-  // @ts-expect-error These entries have text names.
-  const _wrongEntries: Array<Dirent<Buffer>> = entries
-  // @ts-expect-error A dynamic withFileTypes option may produce plain names.
-  const _dynamicDirents: Array<Dirent<string | Buffer>> = dynamic
 
   return {
     names,
@@ -61,6 +57,14 @@ export const directories = async (
 }
 
 type DirectoryResults = Awaited<ReturnType<typeof directories>>
+
+export type TextEntries = Assert<DirectoryResults["entries" | "textEntries"] extends Array<Dirent> ? true : false>
+
+export type ByteEntries = Assert<
+  DirectoryResults["byteEntries" | "asyncByteEntries"] extends Array<Dirent<Buffer>> ? true : false
+>
+
+export type TextEntryNames = Assert<Equal<DirectoryResults["entries"][number]["name"], string>>
 
 export type DynamicEntryNames = Assert<Equal<DirectoryResults["dynamicEntries"][number]["name"], string | Buffer>>
 

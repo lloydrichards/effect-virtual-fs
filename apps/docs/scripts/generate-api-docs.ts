@@ -110,6 +110,7 @@ const expandPublicAliases = async (packagePath: string, moduleName: string, cont
           result = result.slice(0, start) + (next === -1 ? "" : rest.slice(next + 1))
         }
       } else {
+        // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- ts-morph owns the declaration used as the enclosing node.
         const resolved = readablePublicType(declaration.getType().getText(declaration, typeFlags), packagePath)
 
         if (resolved.includes("import(\"") || resolved.includes(annotation)) {
@@ -172,6 +173,7 @@ const expandTypeAliases = async (packagePath: string, moduleName: string, conten
     const resolvedType = typeNode.getText() === `typeof ${alias.getName()}` &&
         (typeNode.getType().getFlags() & ts.TypeFlags.UniqueESSymbol) !== 0
       ? typeNode.getText()
+      // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- Resolve names in the original ts-morph alias.
       : typeNode.getType().getText(alias, typeFlags)
 
     const resolved = readablePublicType(resolvedType, packagePath)
