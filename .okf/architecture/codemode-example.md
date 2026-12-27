@@ -29,7 +29,7 @@ sources:
   - id: research
     resource: https://github.com/lloydrichards/effect-virtual-fs/issues/30#issuecomment-6298896502
     title: Execution research, alternatives, and remaining investigation
-generated: { by: codex/okf, at: "2026-12-27T22:48:04+01:00" }
+generated: { by: codex/okf, at: "2026-12-27T23:55:42+01:00" }
 ---
 
 # Code Mode example ownership
@@ -71,7 +71,7 @@ Run IDs belong to one server instance. A restart expires the runs and conflict k
 
 ## Runtime and authority boundaries
 
-The host is TypeScript with Effect. The guest is OpenCode's JavaScript subset, not arbitrary TypeScript, Node, npm modules, or guest Effect. The example pins `@opencode/codemode@2.2.7` and Effect `4.2.2`. Test evidence applies to the pinned versions. Dependency upgrades must repeat the example's checks.[^usage]
+The host uses TypeScript with Effect. The guest runs OpenCode's JavaScript subset. It erases supported TypeScript annotations without type checking. The example pins `@opencode/codemode@2.6.7` and Effect `4.2.2`. Test evidence applies to the pinned versions. Dependency upgrades must repeat the example's checks.[^usage]
 
 Application policies bound source to 8 KiB, calls including discovery to 32, cooperative execution time to five seconds, and the interpreter’s return-value/log budget to 16 KiB with a separate warning budget. The host caps failure messages at 2 KiB of UTF-8 and sets `execution.truncated` when shortening them. These are separate payload budgets, not a cap on the complete MCP response. Each overlay allows 256 KiB of content, 64 KiB per file, 128 entries, and 16 pending VFS operations. Existing text tools limit reads/writes to 64 KiB and listings to 200 entries.[^execution][^usage]
 

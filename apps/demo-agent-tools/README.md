@@ -79,7 +79,7 @@ bun /absolute/path/to/effect-virtual-fs/apps/demo-agent-tools/src/codemode-mcp.t
 ```
 
 From the repository root, `bun run --filter @repo/agent-tools-demo start:codemode` starts the same server. It uses the
-pinned `@opencode/codemode@2.2.7` interpreter and needs no model API key. The interpreter declares Effect `4.1.0`.
+pinned `@opencode/codemode@2.6.7` interpreter and needs no model API key. The interpreter declares Effect `4.1.0`.
 The workspace tests and type-check qualify the repository override, Effect `4.2.2`. Repeat those checks when upgrading either dependency.
 
 The server exposes these MCP tools:
@@ -218,9 +218,10 @@ failure messages at 2 KiB of UTF-8 and marks shortened diagnostics with `executi
 bound the complete MCP response size. Inspection reads still use the 64 KiB text limit. Restarting
 discards all run IDs and artifacts.
 
-This is the interpreter's JavaScript subset. TypeScript annotations, imports, shell commands, and network access
-are unavailable. Await required writes. Output truncation is reported by `execution.truncated`, and warnings can
-accompany success. The in-process interpreter has no isolated heap or hard CPU boundary. Its cooperative timeout
+The guest interpreter runs a JavaScript subset and erases supported TypeScript annotations without checking them.
+For example, `const n: number = "text"; return n` returns `"text"`. The demo provides no host modules, shell or network access.
+Await required writes. Output truncation is reported by `execution.truncated`, and warnings can accompany success.
+The in-process interpreter has no isolated heap or hard CPU boundary. Its cooperative timeout
 and output truncation do not provide those guarantees.
 
 [`codemode.ts`](src/codemode.ts) owns execution and inspection. [`codemode-mcp.ts`](src/codemode-mcp.ts) supplies the
