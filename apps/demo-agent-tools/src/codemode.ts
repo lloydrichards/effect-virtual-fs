@@ -121,7 +121,8 @@ const Inspect = Schema.Struct({ path: Schema.String, action: Schema.Literals(["r
 const Execute = Tool.make("execute", {
   description:
     `Run a supported JavaScript script with top-level await and return. Each call starts from the unchanged ` +
-    `base in a fresh overlay. No imports, TypeScript syntax, shell, network, or extensions. Await intended writes. ` +
+    `base in a fresh overlay. Type annotations are erased without type checking. ` +
+    `No host modules, shell, network, or extensions. Await intended writes. ` +
     `Tools return { ok: true, value } or { ok: false, error }. Program diagnostics are execution.ok=false, not MCP ` +
     `transport errors. Results and changes remain inspectable by runId. Source limit: 8 KiB. ` +
     `Use tools.workspace.read_file({path}) for value {path,content}, write_file({path,content}) for ` +
@@ -190,7 +191,7 @@ const inspect = Effect.fnUntraced(function*(snapshot: Vfs.Snapshot, request: typ
   })).pipe(Effect.catchTag("VfsError", infrastructureFailure))
 })
 
-export const codeModeHandlers = Effect.gen(function*() {
+export const makeCodeModeHandlers = Effect.fnUntraced(function*(hooks: CodeMode.Hooks = {}) {
   const base = yield* makeBaseSnapshot(true)
   const random = yield* SecureRandom.SecureRandom
   const instance = yield* random.uuidV4()
@@ -239,6 +240,7 @@ export const codeModeHandlers = Effect.gen(function*() {
 
         const runtime = CodeMode.make({
           tools: guestTools(caller),
+          hooks,
           limits: { timeoutMs: 5_000, maxToolCalls: 32, maxOutputBytes: 16_384 }
         })
 
@@ -285,3 +287,5 @@ export const codeModeHandlers = Effect.gen(function*() {
     )
   })
 })
+
+export const codeModeHandlers = makeCodeModeHandlers()

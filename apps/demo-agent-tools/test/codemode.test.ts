@@ -1,8 +1,8 @@
 import * as BunCrypto from "@effect/platform-bun/BunCrypto"
 import { assert, it, live } from "@effect/vitest"
-import { Clock, Deferred, Effect, Fiber } from "effect"
+import { Deferred, Effect, Exit, Fiber, Predicate } from "effect"
 import { describe } from "vitest"
-import { codeModeHandlers, maxRetainedRuns, maxSourceBytes } from "../src/codemode.js"
+import { codeModeHandlers, makeCodeModeHandlers, maxRetainedRuns, maxSourceBytes } from "../src/codemode.js"
 
 describe("Code Mode workspaces", () => {
   it.layer(BunCrypto.layer)((it) => {
@@ -175,28 +175,34 @@ describe("Code Mode workspaces", () => {
         assert.deepStrictEqual(retained.changes, [])
       }))
 
-    it.effect("should discard the run and release its slot when execution is externally interrupted", () =>
+    it.effect("should erase guest type annotations without checking the declared type", () =>
       Effect.gen(function*() {
         const handlers = yield* codeModeHandlers
+        const run = yield* handlers.execute({ code: "const n: number = 'text'; return n" })
+        assert.deepStrictEqual(run.execution.ok && run.execution.value, "text")
+      }))
+
+    it.effect("should discard the run and release its slot when execution is externally interrupted", () =>
+      Effect.gen(function*() {
+        const written = yield* Deferred.make<boolean>()
+
+        const handlers = yield* makeCodeModeHandlers({
+          "tool.after": (_, result) =>
+            Deferred.succeed(
+              written,
+              result.status === "success" && Predicate.hasProperty(result.value, "ok") && result.value.ok === true
+            ).pipe(Effect.asVoid)
+        })
+
         const baseBefore = yield* handlers.inspect_base({ action: "list", path: "." })
-        const started = yield* Deferred.make<void>()
-        const clock = yield* Clock.Clock
 
-        const fiber = yield* handlers.execute({ code: "while (true) {}" }).pipe(
-          Effect.provideService(Clock.Clock, {
-            currentTimeMillisUnsafe: () => clock.currentTimeMillisUnsafe(),
-            currentTimeMillis: clock.currentTimeMillis,
-            currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
-            currentTimeNanos: clock.currentTimeNanos,
-            monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
-            monotonicTimeNanos: clock.monotonicTimeNanos,
-            sleep: (duration) => Deferred.succeed(started, undefined).pipe(Effect.andThen(clock.sleep(duration)))
-          }),
-          Effect.forkChild
-        )
+        const fiber = yield* handlers.execute({
+          code: "await tools.workspace.write_file({path:'cancelled.txt',content:'discard me'}); while (true) {}"
+        }).pipe(Effect.forkChild)
 
-        yield* Deferred.await(started)
+        assert.isTrue(yield* Deferred.await(written))
         yield* Fiber.interrupt(fiber)
+        assert.isTrue(Exit.hasInterrupts(yield* Fiber.await(fiber)))
         assert.deepStrictEqual(yield* handlers.inspect_base({ action: "list", path: "." }), baseBefore)
 
         assert.strictEqual(
