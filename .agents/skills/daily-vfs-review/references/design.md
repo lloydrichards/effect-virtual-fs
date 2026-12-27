@@ -1,6 +1,8 @@
 # Daily VFS review
 
-Run from the default branch in GitHub Actions every day at 08:07 Europe/Zurich or by manual dispatch.
+The Daily VFS review automation in Codex runs every day at 08:07 Europe/Zurich.
+It reviews a fresh checkout of `main` and reports dependency updates and any draft PR in Codex.
+Manage the schedule in Codex. GitHub Actions supports manual dispatch only.
 Keep direct dependency updates visible and make one handwritten library improvement with a focused test per draft.
 
 - **Measure** stable direct external dependencies in the Bun lockfile against npm's latest tags. Skip workspace
@@ -9,7 +11,7 @@ Keep direct dependency updates visible and make one handwritten library improvem
 - **Select** one dependency to highlight, prioritizing Effect, then its ecosystem, then other packages. Favor
   patches within each group. Rotate by Zurich weekday through the seven highest cognitive complexity functions
   of at most 100 lines. This limits the size of the initial investigation.
-- **Act** with Codex CLI and the daily skill. Verify the selected code against contracts and tests. Change one
+- **Act** with Codex and the daily skill. Verify the selected code against contracts and tests. Change one
   focused test and the selected source file. Leave dependency upgrades for separate review.
   Run focused tests and require `bun run validate` before a draft can be published.
 - **Reassess** each day. Changes to pins, code and generated snapshots can invalidate earlier observations.
@@ -34,8 +36,9 @@ bun tools/checks/daily-review.mjs guard "$(jq -r .review.path /tmp/vfs-choice.js
 bun run validate
 ```
 
-## GitHub setup
+## Optional manual GitHub run
 
-Set the Actions secret `OPENAI_API_KEY` and allow GitHub Actions to create pull requests.
+The scheduled Codex review needs no GitHub Actions API key. To enable draft creation on manual dispatch,
+set the Actions secret `OPENAI_API_KEY` and allow GitHub Actions to create pull requests.
 The scan and selection run before agent authentication. Read the run summary even when no draft opens.
 The workflow never approves, merges or publishes packages.
