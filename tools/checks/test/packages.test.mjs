@@ -47,27 +47,33 @@ const policy = {
 test("should reject an unclassified package when a workspace is added", async () => {
   const directory = await repository()
   const workspaces = await discoverWorkspaces(directory, {})
-  await expect(validateInventory(workspaces, directory, {})).rejects.toThrow("missing repository validation policy")
+  await assert.rejects(validateInventory(workspaces, directory, {}), /missing repository validation policy/)
 })
 
 test("should reject a classified workspace without test qualification", async () => {
   const directory = await repository()
   const registry = { "packages/example": { ...policy, tests: undefined } }
-  await expect(validateInventory(undefined, directory, registry))
-    .rejects.toThrow("tests need an explicit qualification or exclusion reason")
+  await assert.rejects(
+    validateInventory(undefined, directory, registry),
+    /tests need an explicit qualification or exclusion reason/
+  )
 })
 
 test("should reject test qualification that names an undeclared workspace script", async () => {
   const directory = await repository()
   const tests = { ...policy.tests, operator: ["test:missing"] }
-  await expect(validateInventory(undefined, directory, { "packages/example": { ...policy, tests } }))
-    .rejects.toThrow("tests refer to unknown script test:missing")
+  await assert.rejects(
+    validateInventory(undefined, directory, { "packages/example": { ...policy, tests } }),
+    /tests refer to unknown script test:missing/
+  )
 })
 
 test("should reject a workspace test script that selects an unregistered project", async () => {
   const directory = await repository("unregistered")
-  await expect(validateInventory(undefined, directory, { "packages/example": policy }))
-    .rejects.toThrow("test script must select shared test project example")
+  await assert.rejects(
+    validateInventory(undefined, directory, { "packages/example": policy }),
+    /test script must select shared test project example/
+  )
 })
 
 test("should accept a workspace without a runtime suite when its reason is explicit", async () => {
@@ -82,19 +88,23 @@ test("should reject a public export when its source module is missing", async ()
   const registry = { "packages/example": policy }
   await validateInventory(undefined, directory, registry)
   await rm(path.join(directory, "packages/example/src/Example.ts"))
-  await expect(validateInventory(undefined, directory, registry)).rejects.toThrow("has no source")
+  await assert.rejects(validateInventory(undefined, directory, registry), /has no source/)
 })
 
 test("should reject stale policy when a workspace is removed", async () => {
   const directory = await repository()
-  await expect(validateInventory(undefined, directory, { "packages/example": policy, "packages/removed": policy }))
-    .rejects.toThrow("missing workspace packages/removed")
+  await assert.rejects(
+    validateInventory(undefined, directory, { "packages/example": policy, "packages/removed": policy }),
+    /missing workspace packages\/removed/
+  )
 })
 
 test("should require a reason when diagnostics are excluded", async () => {
   const directory = await repository()
-  await expect(validateInventory(undefined, directory, { "packages/example": { ...policy, effects: false } }))
-    .rejects.toThrow("effects needs an explicit policy or exclusion reason")
+  await assert.rejects(
+    validateInventory(undefined, directory, { "packages/example": { ...policy, effects: false } }),
+    /effects needs an explicit policy or exclusion reason/
+  )
 })
 
 test("should discover typed entrypoints when internals and metadata are also exported", () => {
@@ -189,7 +199,7 @@ test("should reject dependency inventory when a workspace has no name", async ()
   const registry = { "packages/example": policy }
   const workspaces = await discoverWorkspaces(directory, registry)
   delete workspaces[0].manifest.name
-  await expect(validateInventory(workspaces, directory, registry)).rejects.toThrow("missing workspace package name")
+  await assert.rejects(validateInventory(workspaces, directory, registry), /missing workspace package name/)
 })
 
 test("should reject a packed entrypoint when its runtime file is missing", async () => {
