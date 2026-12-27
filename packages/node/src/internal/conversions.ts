@@ -379,6 +379,7 @@ class BigStats extends Kind implements BigIntStats {
 }
 
 export const statsOf = (metadata: Metadata, options?: { readonly bigint?: boolean | undefined }): Stats | BigIntStats =>
+  // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- The virtual provider implements the public Stats shape from volume metadata.
   options?.bigint ? new BigStats(metadata) : new NumberStats(metadata)
 
 export class Entry<N extends string | Buffer = string> extends Kind implements Dirent<N> {

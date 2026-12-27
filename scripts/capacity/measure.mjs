@@ -114,9 +114,10 @@ const expectLimit = Effect.fnUntraced(
   /**
    * @template A, R
    * @param {string} field
-   * @param {Effect.Effect<A, { readonly code?: string, readonly field?: string }, R>} work
+   * @param {Effect.Effect<A, Vfs.VfsError | import("effect/PlatformError").PlatformError, R>} work
    */ function*(field, work) {
     const failure = yield* Effect.flip(work)
+    assert.ok(Schema.is(Vfs.VfsError)(failure))
     assert.equal(failure.code, "LimitExceeded")
     assert.equal(failure.field, field)
 

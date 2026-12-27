@@ -207,6 +207,8 @@ export const ruleCases = {
   },
   "anti-slop-effect/no-manual-tagged-construction": {
     valid: [
+      "const value = { get _tag() { return 'Missing' } }",
+      "const value = { _tag() { return 'Missing' } }",
       "const value = new Missing({ id: 1 })",
       "import { systemError as makeError } from 'effect/PlatformError'; const value = makeError({ _tag: 'BadResource' })",
       "import { PlatformError as P } from 'effect'; P.systemError({ _tag: 'BadResource' })",

@@ -32,6 +32,7 @@ export const localDatabase = Effect.fnUntraced(
       (mf) => Effect.promise(() => mf.dispose())
     )
 
+    // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- Miniflare supplies the D1 binding through its own worker proxy.
     const db: D1Client.D1ClientConfig["db"] = yield* Effect.promise(() => mf.getD1Database("DB"))
 
     const migration = yield* fs.readFileString(
@@ -68,6 +69,7 @@ export const d1Fixture = Effect.gen(function*() {
     })
   }
 
+  // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- The fixture wraps a real statement to inject read and write faults.
   const wrap = (statement: D1PreparedStatement, sql: string, signal: AbortSignal): D1PreparedStatement => ({
     bind: (...params) => wrap(statement.bind(...params), sql, signal),
     first: statement.first.bind(statement),
@@ -109,6 +111,7 @@ export const d1Fixture = Effect.gen(function*() {
     }
   })
 
+  // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- Each test binding delegates to Miniflare with its own abort signal.
   const bindingFor = (signal: AbortSignal): D1Client.D1ClientConfig["db"] => ({
     prepare: (sql) => {
       statements++

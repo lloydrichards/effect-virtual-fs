@@ -54,7 +54,7 @@
     "@repo/config-typescript": "workspace:*",
     "@types/node": "26.6.12",
     "effect": "4.2.2",
-    "tstyche": "7.2.5",
+    "tstyche": "8.1.0",
     "typescript-js": "npm:typescript@5.9.3"
   }
 }

@@ -117,7 +117,7 @@ export function isRepeatedTagTest(
 }
 
 export const propertyName = (
-  property: ESTree.ObjectProperty
+  property: ESTree.ObjectProperty | ESTree.ObjectMethodProperty
 ): string | undefined => {
   if (!property.computed && property.key.type === "Identifier") {
     return property.key.name

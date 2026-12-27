@@ -37,7 +37,7 @@ sources:
     title: Custom rule provenance and local contract
   - resource: ../../packages/effect-preview/upstream/manifest.json
     title: Imported engine provenance
-generated: { by: codex/okf, at: "2026-12-12T19:08:00+01:00" }
+generated: { by: codex/okf, at: "2026-12-27T23:20:19+01:00" }
 ---
 
 # Repository validation policy
@@ -117,7 +117,9 @@ and enables diagnostics only for its pass. Oxlint derives native rule names and 
 the same experimental API allowlists.
 
 Use untraced Effect function suggestions for library work. Require `effectFnOpportunity`, `lazyEffect` and `allOfMapToForEach`.
-Retain the existing opt-outs for native array/record/string APIs, global JSON, structural Schema classes, error payload names,
+Keep native numeric operations available. For example, a native range check rejects a `NaN` minimum while Effect's
+`Number.between` can accept the same input. Retain the opt-outs for native array, record and string APIs, global JSON,
+structural Schema classes, error payload names,
 Result conversion style and strict layer provision. These are policy or compatibility choices, not authorization for automatic
 source rewrites. Keep the Result conversions, nominal branding and published error-field changes in separate implementation
 or compatibility work.
@@ -151,7 +153,7 @@ declared TypeScript peer range excludes the repository compiler.
 ## Qualify consumer compilers without widening runtime claims
 
 Import every published entrypoint from packed output with strict declaration checking and `skipLibCheck: false`, using
-TypeScript 5.9.3 and 7.0.2. Verify inference, errors, environments and deliberate invalid API calls alongside imports.
+TypeScript 5.9.3 and 7.1.2. Verify inference, errors, environments and deliberate invalid API calls alongside imports.
 These are selected verified compiler versions, not proof of a continuous support range. Core, memory and NFS declarations
 are checked without ambient Node types. Node and persistence use explicit Node types; persistence's exported AWS client
 types require them. Preserve existing browser-bundle checks and runtime-specific qualification; a compiler result does not
