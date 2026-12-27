@@ -21,6 +21,7 @@ Never commit, push, open PRs or modify dependencies, generated files, policy, pu
    release contracts. Skip if a fix needs more scope, the case already has coverage or the evidence is weak.
    Stay within one test file and the selected source file, at most 120 added and removed lines combined.
 5. Build the owning package before focused tests. Run its focused test command and format your edits with
-   dprint. Inspect the diff and rerun affected tests after any further edits. On failure undo only your own
-   changes. The workflow independently runs full validation before publication.
+   dprint. Run `bun run oxlint --type-aware --disable-nested-config` with your edited paths as arguments.
+   Inspect the diff and rerun affected tests after any further edits. On failure undo only your own changes.
+   The workflow independently runs full validation before publication.
 6. Read [the response template](references/response-template.md) and use it for your final answer.

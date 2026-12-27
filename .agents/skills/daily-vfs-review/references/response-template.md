@@ -1,6 +1,6 @@
 # Draft body or no-change report
 
-Use at most 200 words. Begin with the observable behavior covered or the reason for skipping.
+Write for PR reviewers. Omit local staging details. Use at most 200 words. Begin with the observable behavior covered or the reason for skipping.
 
 - **Evidence** — Cite the selected source, contract and test. Explain the gap and what a regression would look like.
 - **Change** — Describe the bounded change and remaining risk. On a skip leave the tree untouched.

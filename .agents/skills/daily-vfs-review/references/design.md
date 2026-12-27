@@ -23,8 +23,14 @@ The selection works offline. The Codex step uses your existing CLI login and can
 
 ```sh
 bun tools/checks/daily-review.mjs scan > /tmp/vfs-scan.json
-bun tools/checks/daily-review.mjs select < /tmp/vfs-scan.json > /tmp/vfs-review.md
+bun tools/checks/daily-review.mjs select /tmp/vfs-choice.json < /tmp/vfs-scan.json > /tmp/vfs-review.md
 codex exec --sandbox workspace-write --output-last-message /tmp/pr-body.md - < /tmp/vfs-review.md
+```
+
+When the agent makes a change, inspect and stage its files in that clean checkout. Verify the same limits as CI.
+
+```sh
+bun tools/checks/daily-review.mjs guard "$(jq -r .review.path /tmp/vfs-choice.json)"
 bun run validate
 ```
 
