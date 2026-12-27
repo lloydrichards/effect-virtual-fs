@@ -63,12 +63,13 @@ test("selects one update and rotates manageable functions deterministically", ()
 test("bounds a draft to a selected handwritten source file and one existing behavior test", () => {
   const target = "packages/core/src/internal/runtime.ts"
   const testEdit = "10\t0\tpackages/core/test/Caller.test.ts\n"
-  expect(() => checkPatch(target, testEdit, "")).not.toThrow()
+  const pair = testEdit + `2\t1\t${target}\n`
+  expect(() => checkPatch(target, testEdit, "")).toThrow()
   expect(() => checkPatch(target, testEdit + `100\t10\t${target}`, "")).not.toThrow()
   expect(() => checkPatch(target, testEdit + `101\t10\t${target}`, "")).toThrow()
-  expect(() => checkPatch(target, testEdit, "mode change")).toThrow()
+  expect(() => checkPatch(target, pair, "mode change")).toThrow()
   expect(() => checkPatch(target, `1\t0\t${target}`, "")).toThrow()
-  expect(() => checkPatch(target, testEdit + "1\t1\tpackage.json", "")).toThrow()
+  expect(() => checkPatch(target, pair + "1\t1\tpackage.json", "")).toThrow()
   expect(() => checkPatch("packages/effect-preview/src/runtime.ts", testEdit, "")).toThrow()
-  expect(() => checkPatch(target, "1\t0\tpackages/nfs/test/Caller.test.ts", "")).toThrow()
+  expect(() => checkPatch(target, pair.replace("packages/core/test", "packages/nfs/test"), "")).toThrow()
 })

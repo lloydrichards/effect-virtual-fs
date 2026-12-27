@@ -125,6 +125,7 @@ export function checkPatch(target, numstat, summary) {
     throw new Error("Expected edits to existing handwritten files only")
   }
 
+  let sourceEdited = false
   let tests = 0
   let lines = 0
 
@@ -132,7 +133,10 @@ export function checkPatch(target, numstat, summary) {
     const [added, removed, file] = row.split("\t")
     lines += Number(added) + Number(removed)
 
-    if (file === target) continue
+    if (file === target) {
+      sourceEdited = true
+      continue
+    }
 
     if (file?.startsWith(`${owner}/test/`) && file.endsWith(".test.ts")) {
       tests++
@@ -141,8 +145,8 @@ export function checkPatch(target, numstat, summary) {
     }
   }
 
-  if (tests !== 1 || !Number.isFinite(lines) || lines > 120) {
-    throw new Error("Expected one test file and at most 120 changed lines")
+  if (!sourceEdited || tests !== 1 || !Number.isFinite(lines) || lines > 120) {
+    throw new Error("Expected the selected source, one test file and at most 120 changed lines")
   }
 }
 

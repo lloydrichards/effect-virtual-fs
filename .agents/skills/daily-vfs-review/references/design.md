@@ -1,7 +1,7 @@
 # Daily VFS review
 
 Run from the default branch in GitHub Actions every day at 08:07 Europe/Zurich or by manual dispatch.
-Keep direct dependency updates visible and improve one observable library behavior or its test coverage per draft.
+Keep direct dependency updates visible and make one handwritten library improvement with a focused test per draft.
 
 - **Measure** stable direct external dependencies in the Bun lockfile against npm's latest tags. Skip workspace
   packages, prereleases and aliases such as the pinned TypeScript compiler fixture. Run the repository's production
@@ -10,7 +10,7 @@ Keep direct dependency updates visible and improve one observable library behavi
   patches within each group. Rotate by Zurich weekday through the seven highest cognitive complexity functions
   of at most 100 lines. This limits the size of the initial investigation.
 - **Act** with Codex CLI and the daily skill. Verify the selected code against contracts and tests. Change one
-  focused test and optionally the selected source file. Leave dependency upgrades for separate review.
+  focused test and the selected source file. Leave dependency upgrades for separate review.
   Run focused tests and require `bun run validate` before a draft can be published.
 - **Reassess** each day. Changes to pins, code and generated snapshots can invalidate earlier observations.
   Report missing measurements. Skip a stale base or a second open draft. Leave existing PR checks unchanged.

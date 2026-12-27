@@ -152,12 +152,13 @@ jobs:
             exit 0
           fi
           branch="daily-review/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          title="test: cover behavior in $TARGET"
+          title="Improve ${TARGET##*/} with focused behavior coverage"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "$title"
           body="$RUNNER_TEMP/validated/pr-body.md"
           printf '\n\nPassed `bun run validate` on %s.\n\n<!-- daily-vfs-review -->\n' "$GITHUB_SHA" >> "$body"
+          echo "[All dependency updates]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)" >> "$body"
           gh label create "$LABEL" --color 246F70 --description "Daily VFS review" --force
           git push origin "HEAD:refs/heads/$branch"
           gh pr create --draft --base "$BASE" --head "$branch" --label "$LABEL" --title "$title" --body-file "$body"
