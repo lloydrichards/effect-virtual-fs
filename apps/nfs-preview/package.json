@@ -15,11 +15,11 @@
   "dependencies": {
     "@effect-vfs/core": "workspace:*",
     "@effect-vfs/nfs": "workspace:*",
-    "@effect/platform-bun": "4.2.1",
-    "effect": "4.2.1"
+    "@effect/platform-bun": "4.2.2",
+    "effect": "4.2.2"
   },
   "devDependencies": {
     "@repo/config-typescript": "workspace:*",
-    "@types/bun": "^1.4.4"
+    "@types/bun": "^1.5.0"
   }
 }

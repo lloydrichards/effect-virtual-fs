@@ -69,6 +69,19 @@ export async function updatesFor(dependencies, lookup = latest) {
   return { checked: dependencies.length - unavailable.length, unavailable, updates }
 }
 
+export function libraryFindings(findings, libraries) {
+  // Fallow 4 emits a finding per exceeded threshold. Rotate each function only once.
+  const functions = new Map()
+
+  for (const { details: { path, name, line, col, cognitive, line_count } } of findings) {
+    if (!libraries.some(({ directory }) => path.startsWith(`${directory}/src/`))) continue
+
+    functions.set(`${path}:${line}:${col}`, { path, name, line, cognitive, lines: line_count })
+  }
+
+  return [...functions.values()]
+}
+
 async function scan() {
   const workspaces = await discoverWorkspaces()
   const libraries = workspaces.filter(({ policy }) => policy?.kind === "library")
@@ -79,11 +92,7 @@ async function scan() {
     stderr: "inherit"
   })
 
-  const findings = result.success ?
-    JSON.parse(result.stdout.toString()).findings
-      .filter(({ path }) => libraries.some(({ directory }) => path.startsWith(`${directory}/src/`)))
-      .map(({ path, name, line, cognitive, line_count }) => ({ path, name, line, cognitive, lines: line_count })) :
-    null
+  const findings = result.success ? libraryFindings(JSON.parse(result.stdout.toString()).findings, libraries) : null
 
   return { ...await updatesFor(directDependencies(lock)), findings }
 }

@@ -1,5 +1,9 @@
 # Bundle update log
 
+## 2026-12-27
+
+- Update the [Code Mode example](architecture/codemode-example.md) and the [memory host check](contracts/memory-adapter-compatibility.md) to Effect 4.2.2.
+
 ## 2026-12-12
 
 - Update the [validation policy](decisions/repository-validation.md) and [workflow](workflows/evidence-and-validation.md) for typed lint, library export checks and the production complexity report.

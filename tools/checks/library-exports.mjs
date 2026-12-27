@@ -33,9 +33,8 @@ try {
       "--config",
       config,
       "--production",
-      "--unused-files",
-      "--unused-exports",
-      "--unused-types",
+      "--only-rules",
+      "unused-file,unused-export,unused-type",
       path.join(workspace.directory, "src")
     ], { cwd: root, stdout: "inherit", stderr: "inherit" })
 

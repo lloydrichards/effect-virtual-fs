@@ -80,7 +80,7 @@ bun /absolute/path/to/effect-virtual-fs/apps/demo-agent-tools/src/codemode-mcp.t
 
 From the repository root, `bun run --filter @repo/agent-tools-demo start:codemode` starts the same server. It uses the
 pinned `@opencode/codemode@2.2.7` interpreter and needs no model API key. The interpreter declares Effect `4.1.0`.
-The workspace tests and type-check qualify the repository override, Effect `4.2.1`. Repeat those checks when upgrading either dependency.
+The workspace tests and type-check qualify the repository override, Effect `4.2.2`. Repeat those checks when upgrading either dependency.
 
 The server exposes these MCP tools:
 

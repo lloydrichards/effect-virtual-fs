@@ -71,7 +71,7 @@
     "test:d1:remote": "wrangler dev --remote --config test/fixtures/d1.wrangler.jsonc"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "3.1164.0",
+    "@aws-sdk/client-s3": "3.1197.0",
     "@effect-vfs/core": "^0.13.0"
   },
   "peerDependencies": {
@@ -80,16 +80,16 @@
     "effect": "~4.2.1"
   },
   "devDependencies": {
-    "@effect/platform-node-shared": "4.2.1",
-    "@effect/sql-d1": "4.2.1",
-    "@effect/sql-pg": "4.2.1",
-    "@effect/sql-sqlite-bun": "4.2.1",
-    "@effect/vitest": "4.2.1",
+    "@effect/platform-node-shared": "4.2.2",
+    "@effect/sql-d1": "4.2.2",
+    "@effect/sql-pg": "4.2.2",
+    "@effect/sql-sqlite-bun": "4.2.2",
+    "@effect/vitest": "4.2.2",
     "@repo/config-typescript": "workspace:*",
-    "@types/node": "26.6.6",
-    "effect": "4.2.1",
+    "@types/node": "26.6.12",
+    "effect": "4.2.2",
     "miniflare": "5.20261109.0-beta",
-    "wrangler": "4.159.0"
+    "wrangler": "4.177.0"
   },
   "peerDependenciesMeta": {
     "@effect/sql-pg": {

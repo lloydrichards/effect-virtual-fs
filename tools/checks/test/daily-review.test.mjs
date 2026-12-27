@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { checkPatch, directDependencies, select, updatesFor } from "../daily-review.mjs"
+import { checkPatch, directDependencies, libraryFindings, select, updatesFor } from "../daily-review.mjs"
 
 test("checks a locked external version once across owners and skips workspace, alias and preview pins", () => {
   const lock = {
@@ -36,6 +36,21 @@ test("preserves partial registry failures and compares patch numbers numerically
     unavailable: [{ name: "b", reason: "Error: offline" }],
     updates: [{ name: "a", current: "1.0.9", latest: "1.0.10" }]
   })
+})
+
+test("counts each library function once across Fallow thresholds and excludes tests", () => {
+  const path = "packages/core/src/File.ts"
+  const details = { path, name: "read", line: 12, col: 3, cognitive: 18, line_count: 42 }
+
+  const findings = [
+    { rule: "high-cyclomatic-complexity", details },
+    { rule: "high-cognitive-complexity", details },
+    { rule: "high-cognitive-complexity", details: { ...details, path: "packages/core/test/File.ts" } }
+  ]
+
+  expect(libraryFindings(findings, [{ directory: "packages/core" }])).toEqual([
+    { path, name: "read", line: 12, cognitive: 18, lines: 42 }
+  ])
 })
 
 test("selects one update and rotates manageable functions deterministically", () => {
