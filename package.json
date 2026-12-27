@@ -35,33 +35,33 @@
     "check": "bun run format:check && bun tools/checks/repository.mjs && bun tools/checks/boundaries.mjs"
   },
   "devDependencies": {
-    "@changesets/changelog-github": "^1.0.1",
-    "@changesets/cli": "^3.0.3",
-    "@effect/docgen": "~4.2.1",
-    "@effect/platform-node-shared": "4.2.1",
+    "@changesets/changelog-github": "^2.0.1",
+    "@changesets/cli": "^3.2.0",
+    "@effect/docgen": "~4.2.2",
+    "@effect/platform-node-shared": "4.2.2",
     "@effect/tsgo": "0.70.0",
-    "@effect/vitest": "4.2.1",
+    "@effect/vitest": "4.2.2",
     "@oxlint/plugins": "1.92.0",
-    "dprint": "^0.58.0",
-    "effect": "4.2.1",
-    "fallow": "3.46.0",
+    "dprint": "^0.67.2",
+    "effect": "4.2.2",
+    "fallow": "4.1.0",
     "husky": "9.1.7",
-    "lint-staged": "17.6.0",
+    "lint-staged": "17.7.1",
     "oxlint": "1.92.0",
     "oxlint-tsgolint": "7.0.2006",
-    "tsx": "4.23.15",
-    "turbo": "^2.11.10",
+    "tsx": "4.23.16",
+    "turbo": "^2.11.17",
     "typescript": "7.0.2",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=24"
   },
   "overrides": {
-    "@effect/platform-node": "4.2.1",
-    "@effect/platform-node-shared": "4.2.1",
-    "@effect/sql-d1": "4.2.1",
+    "@effect/platform-node": "4.2.2",
+    "@effect/platform-node-shared": "4.2.2",
+    "@effect/sql-d1": "4.2.2",
     "dompurify": "3.4.17",
-    "effect": "4.2.1"
+    "effect": "4.2.2"
   }
 }

@@ -51,10 +51,10 @@
     "@effect-vfs/core": "^0.13.0"
   },
   "devDependencies": {
-    "@effect/platform-node-shared": "4.2.1",
-    "@effect/vitest": "4.2.1",
+    "@effect/platform-node-shared": "4.2.2",
+    "@effect/vitest": "4.2.2",
     "@repo/config-typescript": "workspace:*",
-    "effect": "4.2.1",
-    "vitest": "^5.1.0"
+    "effect": "4.2.2",
+    "vitest": "^5.1.2"
   }
 }

@@ -32,13 +32,13 @@
   },
   "devDependencies": {
     "@effect-vfs/effect-preview": "workspace:*",
-    "@effect/platform-bun": "4.2.1",
-    "@effect/platform-node-shared": "4.2.1",
-    "@effect/vitest": "4.2.1",
+    "@effect/platform-bun": "4.2.2",
+    "@effect/platform-node-shared": "4.2.2",
+    "@effect/vitest": "4.2.2",
     "@repo/config-typescript": "workspace:*",
-    "effect": "4.2.1",
-    "@types/node": "26.6.6",
-    "tsdown": "^0.23.7"
+    "effect": "4.2.2",
+    "@types/node": "26.6.12",
+    "tsdown": "^0.23.13"
   },
   "exports": {
     ".": {

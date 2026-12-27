@@ -11,14 +11,14 @@
   },
   "dependencies": {
     "@effect-vfs/core": "workspace:*",
-    "@effect/ai-openai": "4.2.1",
-    "@effect/platform-bun": "4.2.1",
-    "effect": "4.2.1",
-    "effect-boxes": "^0.18.1"
+    "@effect/ai-openai": "4.2.2",
+    "@effect/platform-bun": "4.2.2",
+    "effect": "4.2.2",
+    "effect-boxes": "^0.18.2"
   },
   "devDependencies": {
-    "@effect/vitest": "4.2.1",
+    "@effect/vitest": "4.2.2",
     "@repo/config-typescript": "workspace:*",
-    "@types/bun": "^1.4.4"
+    "@types/bun": "^1.5.0"
   }
 }
