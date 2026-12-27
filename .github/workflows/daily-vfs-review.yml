@@ -1,0 +1,165 @@
+name: Daily VFS review
+
+on:
+  schedule:
+    - cron: "7 8 * * *"
+      timezone: Europe/Zurich
+  workflow_dispatch:
+  push:
+    branches: [daily-vfs-review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: daily-vfs-review
+  cancel-in-progress: false
+
+env:
+  LABEL: daily-vfs-review
+
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      target: ${{ steps.select.outputs.target }}
+      ready: ${{ steps.patch.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26.11.1
+          package-manager-cache: false
+      - run: bun install --frozen-lockfile
+      - name: Check locked dependencies and library complexity
+        run: bun tools/checks/daily-review.mjs scan > "$RUNNER_TEMP/scan.json"
+      - name: Select one function and summarize updates
+        id: select
+        run: |
+          bun tools/checks/daily-review.mjs select "$RUNNER_TEMP/choice.json" \
+            < "$RUNNER_TEMP/scan.json" > "$RUNNER_TEMP/prompt.md"
+          jq -r '"target=" + (.review.path // "")' "$RUNNER_TEMP/choice.json" >> "$GITHUB_OUTPUT"
+          {
+            jq -r '"Checked \(.checked) stable direct dependencies. \(.updateCount) updates available, \(.unavailable | length) unavailable.",
+              (if .findingCount == null then "Fallow failed." elif .review then
+                "Review `\(.review.path):\(.review.line)` · \(.review.name) (cognitive complexity \(.review.cognitive))"
+              else "No eligible function." end)' "$RUNNER_TEMP/choice.json"
+            echo
+            jq -r '.updates[] | "- `\(.name)` \(.current) → \(.latest)"' "$RUNNER_TEMP/scan.json"
+            jq -r '.unavailable[] | "- Unavailable · `\(.name)`"' "$RUNNER_TEMP/scan.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+          jq -e '.findingCount != null and .checked > 0' "$RUNNER_TEMP/choice.json" > /dev/null
+      - name: Check for an existing draft
+        id: gate
+        if: steps.select.outputs.target != '' && github.ref_name == github.event.repository.default_branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          open=$(gh pr list --state open --label "$LABEL" --limit 1 --json url --jq '.[0].url // empty')
+          if [[ -n "$open" ]]; then
+            echo "Waiting for review of $open" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check agent configuration
+        id: auth
+        if: steps.gate.outputs.available == 'true'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          if [[ -z "$OPENAI_API_KEY" ]]; then
+            echo "::warning::Set OPENAI_API_KEY to enable validated drafts."
+            echo "Draft skipped. OPENAI_API_KEY is missing." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.auth.outputs.enabled == 'true'
+        run: npm install --global @openai/codex@0.177.4
+      - name: Review evidence and prepare a focused change
+        if: steps.auth.outputs.enabled == 'true'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          CODEX_HOME: ${{ runner.temp }}/codex
+        run: |
+          mkdir -p "$CODEX_HOME"
+          printenv OPENAI_API_KEY | codex login --with-api-key
+          unset OPENAI_API_KEY
+          timeout 20m codex exec --ephemeral --sandbox workspace-write \
+            --output-last-message "$RUNNER_TEMP/pr-body.md" - < "$RUNNER_TEMP/prompt.md"
+          test -s "$RUNNER_TEMP/pr-body.md"
+          cat "$RUNNER_TEMP/pr-body.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Check scope and validate the exact patch
+        id: patch
+        if: steps.auth.outputs.enabled == 'true'
+        env:
+          TARGET: ${{ steps.select.outputs.target }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git add -A
+          if git diff --cached --quiet; then exit 0; fi
+          bun tools/checks/daily-review.mjs guard "$TARGET"
+          git diff --cached --check
+          git diff --cached --binary > "$RUNNER_TEMP/review.patch"
+          bun run validate
+          git diff --exit-code
+          git diff --cached --binary | cmp "$RUNNER_TEMP/review.patch" -
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.patch.outputs.ready == 'true'
+        with:
+          name: validated-review
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/review.patch
+            ${{ runner.temp }}/pr-body.md
+
+  publish:
+    needs: review
+    if: needs.review.outputs.ready == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - uses: actions/download-artifact@v4
+        with:
+          name: validated-review
+          path: ${{ runner.temp }}/validated
+      - name: Recheck scope on the clean base and open a draft
+        env:
+          TARGET: ${{ needs.review.outputs.target }}
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          git apply --cached "$RUNNER_TEMP/validated/review.patch"
+          bun tools/checks/daily-review.mjs guard "$TARGET"
+          base_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$BASE" --jq .sha)
+          open=$(gh pr list --state open --label "$LABEL" --limit 1 --json number --jq length)
+          if [[ "$base_sha" != "$GITHUB_SHA" || "$open" != 0 ]]; then
+            echo "Draft skipped because the base changed or another draft opened." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          branch="daily-review/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          title="test: cover behavior in $TARGET"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "$title"
+          body="$RUNNER_TEMP/validated/pr-body.md"
+          printf '\n\nPassed `bun run validate` on %s.\n\n<!-- daily-vfs-review -->\n' "$GITHUB_SHA" >> "$body"
+          gh label create "$LABEL" --color 246F70 --description "Daily VFS review" --force
+          git push origin "HEAD:refs/heads/$branch"
+          gh pr create --draft --base "$BASE" --head "$branch" --label "$LABEL" --title "$title" --body-file "$body"
