@@ -49,6 +49,9 @@ interface Session {
 
 type Events = Queue.Queue<RenderEvent, WorkshopError | Cause.Done>
 
+// Keep one event slot per supported worker. Slow consumers backpressure the renderers.
+const eventBuffer = { bufferSize: 4, strategy: "suspend" } as const
+
 export const makeRenderSession = Effect.fnUntraced(function*(
   makeVolume: Effect.Effect<Vfs.Volume, WorkshopError>,
   compositor: Compositor,
@@ -125,7 +128,7 @@ export const makeRenderSession = Effect.fnUntraced(function*(
         tasks.filter(({ worker }) => worker === index + 1),
         ({ tile, worker }) => renderTile(current, tile, worker, filter, events),
         { discard: true }
-      ), { concurrency: "unbounded", discard: true })
+      ), { concurrency: current.setup.workers, discard: true })
     yield* Queue.end(events)
   })
 
@@ -174,8 +177,7 @@ export const makeRenderSession = Effect.fnUntraced(function*(
           session = current
           yield* Queue.offer(events, RenderEvent.cases.started.make({ sharedBytes: source.pixels.byteLength, setup }))
           yield* renderBatch(current, order, filter, events)
-        }).pipe(Effect.mapError(workshopError))
-      ),
+        }).pipe(Effect.mapError(workshopError)), eventBuffer),
     rebuild: ({ tiles, filter }: { tiles: ReadonlyArray<number>; filter: Filter }) =>
       Stream.callback<RenderEvent, WorkshopError>((events) =>
         Effect.gen(function*() {
@@ -189,8 +191,7 @@ export const makeRenderSession = Effect.fnUntraced(function*(
           }
 
           yield* renderBatch(current, [...new Set(tiles)], filter, events)
-        })
-      ),
+        }), eventBuffer),
     swap: Effect.fnUntraced(function*({ tile, position }: { tile: number; position: number }) {
       const current = session
       const other = current?.order[position]

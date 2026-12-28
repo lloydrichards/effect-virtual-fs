@@ -28,11 +28,14 @@ test("a committed tile keeps its version when the compositor fails to apply it",
         encode: Effect.succeed(Uint8Array.of(42))
       }, (id) => Effect.succeed(() => Effect.succeed(Uint8Array.of(id))))
 
-      yield* session.render({
+      const initial = yield* session.render({
         source: { width: 6, height: 4, pixels: SharedMemory.make(Uint8ClampedArray, 6 * 4 * 4) },
         filter: "normal",
         setup: { workers: 2, grid: "2x2" }
-      }).pipe(Stream.runDrain)
+      }).pipe(Stream.tap(() => Effect.yieldNow), Stream.runCollect)
+
+      const applied = initial.filter(RenderEvent.guards.applied).map(({ tile }) => tile)
+      expect(applied.sort((left, right) => left - right)).toEqual([0, 1, 2, 3])
 
       failCompose = true
       const failed = yield* session.rebuild({ tiles: [0], filter: "invert" }).pipe(Stream.runCollect)

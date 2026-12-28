@@ -9,12 +9,12 @@ import { ReplyRecords } from "./wire.js"
 
 /** Provides record-level control while using the server's normal connection handler. */
 export const scriptedSocketServer = Effect.gen(function*() {
-  const pending = yield* Queue.unbounded<{
+  const pending = yield* Queue.bounded<{
     readonly socket: Socket.Socket
     readonly interrupt: Deferred.Deferred<void>
     readonly interruptStarted: Deferred.Deferred<void>
     readonly closed: Deferred.Deferred<void>
-  }>()
+  }>(1)
 
   const server = SocketServer.SocketServer.of({
     address: NetAddress.inetAddressUnsafe(NetAddress.ipv4Loopback, 0),
@@ -34,8 +34,9 @@ export const scriptedSocketServer = Effect.gen(function*() {
   })
 
   const connect = Effect.fnUntraced(function*(rejectCallbackWrites = false) {
-    const inbound = yield* Queue.unbounded<Uint8Array>()
-    const outbound = yield* Queue.unbounded<Uint8Array>()
+    // Leave room for pipelined calls and callbacks before the script drains replies.
+    const inbound = yield* Queue.bounded<Uint8Array>(16)
+    const outbound = yield* Queue.bounded<Uint8Array>(16)
     const interrupt = yield* Deferred.make<void>()
     const interruptStarted = yield* Deferred.make<void>()
     const closed = yield* Deferred.make<void>()

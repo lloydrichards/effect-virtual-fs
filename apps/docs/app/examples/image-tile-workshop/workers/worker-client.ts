@@ -51,7 +51,8 @@ const runCompositorJob = Effect.fnUntraced(
     job: CompositorJob,
     read?: (path: string) => Effect.Effect<Uint8Array, WorkshopError>
   ) {
-    const queue = yield* Queue.unbounded<CompositorReply>()
+    // The protocol permits one optional read request and one terminal reply per port.
+    const queue = yield* Queue.dropping<CompositorReply>(2)
 
     const { port1: port, port2 } = yield* Effect.acquireRelease(
       Effect.try({ try: () => new MessageChannel(), catch: workshopError }),
