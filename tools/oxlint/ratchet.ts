@@ -2,7 +2,7 @@ import type { OxlintOverride } from "oxlint"
 import { lintAreas } from "../checks/repository.mjs"
 import coverage from "./coverage.json" with { type: "json" }
 
-const wrapped = new Set(["anti-slop", "anti-slop-effect"])
+const wrapped = new Set(["anti-slop", "effect", "anti-slop-effect"])
 
 export function rollout(
   entries: Record<string, string | ReadonlyArray<string>>,

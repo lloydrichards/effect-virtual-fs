@@ -58,7 +58,10 @@ try {
 
   for (const [rule, cases] of Object.entries(ruleCases)) {
     const config = {
-      jsPlugins: policy.jsPlugins.map((plugin) => ({ ...plugin, specifier: path.resolve(root, plugin.specifier) })),
+      jsPlugins: policy.jsPlugins.filter((plugin) => rule.startsWith(plugin.name + "/")).map((plugin) => ({
+        ...plugin,
+        specifier: path.resolve(root, plugin.specifier)
+      })),
       plugins: policy.plugins,
       categories: { correctness: "off" },
       rules: { [rule]: "error" }

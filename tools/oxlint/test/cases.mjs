@@ -1,5 +1,129 @@
 /** Each case runs with only its owning rule enabled, so unrelated diagnostics cannot hide a false positive. */
 export const ruleCases = {
+  "effect/noManagedRuntimeInEffect": {
+    "valid": [
+      "import { Effect, ManagedRuntime, Stream, Console } from \"effect\"; const rt=ManagedRuntime.make(layer)"
+    ],
+    "invalid": [
+      "import { Effect, ManagedRuntime, Stream, Console } from \"effect\"; Effect.gen(function*(){const rt=ManagedRuntime.make(layer)})"
+    ]
+  },
+  "effect/noRunCollectOnUnboundedStream": {
+    "valid": [
+      "import { Stream } from \"effect\"; Stream.fromQueue(queue).pipe(Stream.timeout(10), Stream.take(4), Stream.runCollect)",
+      "import { Stream, Schedule } from \"effect\"; Stream.runCollect(Stream.repeat(Stream.make(1), Schedule.recurs(4)))",
+      "import { Stream, Schedule } from \"effect\"; Stream.make(1).pipe(Stream.repeat(Schedule.forever), Stream.take(5), Stream.runCollect)",
+      "import { Stream, Schedule } from \"effect\"; Stream.make(1).pipe(Stream.repeat(Schedule.once), Stream.runCollect)",
+      "import { Effect, ManagedRuntime, Stream, Console } from \"effect\"; Stream.runCollect(Stream.fromQueue(queue).pipe(Stream.take(1)))"
+    ],
+    "invalid": [
+      "import { Stream } from \"effect\"; Stream.fromQueue(queue).pipe(Stream.timeout(\"1 second\"), Stream.runCollect)",
+      "import { Stream } from \"effect\"; Stream.runCollect(Stream.timeout(Stream.fromQueue(queue), 50))",
+      "import { Stream } from \"effect\"; Stream.fromQueue(queue).pipe(Stream.timeoutOrElse({duration: 5, orElse: () => Stream.empty}), Stream.runCollect)",
+      "import { Stream, Schedule } from \"effect\"; Stream.runCollect(Stream.repeat(Stream.make(1), Schedule.forever))",
+      "import { Stream, Schedule } from \"effect\"; Stream.runCollect(Stream.repeat(Stream.fromQueue(queue), Schedule.recurs(1)))",
+      "import { Stream, Schedule } from \"effect\"; Stream.make(1).pipe(Stream.take(1), Stream.repeat(Schedule.spaced(10)), Stream.runCollect)",
+      "import { Effect, ManagedRuntime, Stream, Console } from \"effect\"; Stream.runCollect(Stream.fromQueue(queue))"
+    ]
+  },
+  "effect/noSilentCatchAll": {
+    "valid": [
+      "import { Effect } from \"effect\"; Effect.catch(job, (Effect) => Effect.void)",
+      "import { Effect as E } from \"effect\"; E.catch(job, function(E) { return E.void })",
+      "import { Effect, ManagedRuntime, Stream, Console } from \"effect\"; Effect.catch(error => Effect.logError(error))"
+    ],
+    "invalid": [
+      "import { Effect } from \"effect\"; Effect.catch(job, (_error) => Effect.void)",
+      "import { Effect as E } from \"effect\"; E.catchCause(function(cause) { return E.void })",
+      "import { Effect, ManagedRuntime, Stream, Console } from \"effect\"; Effect.catch(() => Effect.void)"
+    ]
+  },
+  "effect/noUnboundedConcurrency": {
+    "valid": [
+      "import { Effect } from \"effect\"; Effect.forEach(items,run,{concurrency:4})",
+      "import { Effect } from \"effect\"; Effect.all([read,write],{concurrency:\"unbounded\"})"
+    ],
+    "invalid": [
+      "import {Effect as E} from \"effect\"; E.forEach(items, run, {concurrency:\"unbounded\"})"
+    ]
+  },
+  "anti-slop-effect/no-detached-fiber": {
+    "valid": [
+      "import { Effect } from \"effect\"; Effect.forkScoped(run)",
+      "import { Effect } from \"effect\"; function run(Effect){Effect.forkDetach(job)}"
+    ],
+    "invalid": [
+      "import { Effect as E } from \"effect\"; E.forkDetach(run)"
+    ]
+  },
+  "anti-slop-effect/no-unbounded-buffer": {
+    "valid": [
+      "import { Queue } from \"effect\"; Queue.make<string>({capacity: 16})"
+    ],
+    "invalid": [
+      "import { Queue } from \"effect\"; Queue.make<string>()"
+    ]
+  },
+  "anti-slop-effect/no-redacted-telemetry": {
+    "valid": [
+      "import { Effect, Redacted } from \"effect\"; Effect.logInfo(\"configured\", Redacted.value(value).length > 0)"
+    ],
+    "invalid": [
+      "import { Effect, Redacted } from \"effect\"; Effect.logError(Redacted.value(secret))"
+    ]
+  },
+  "anti-slop-effect/no-unbounded-retry": {
+    "valid": [
+      "import { Effect, Schedule } from \"effect\"; Effect.retry(job, {schedule: Schedule.spaced(1), times: 2})",
+      "import { Effect, Schedule } from \"effect\"; Effect.retry(job, {schedule: Schedule.recurs(2), times: Infinity})",
+      "import { Effect, Schedule } from \"effect\"; function run(Infinity) { return Effect.retry(job,{schedule: Schedule.forever, times: Infinity}) }",
+      "import { Effect, Schedule } from \"effect\"; Effect.retry(job, {times: Infinity}).pipe(Effect.timeout(10))",
+      "import { Effect, Schedule } from \"effect\"; function run(Effect) { return Effect.retry(job, Schedule.spaced(20)) }",
+      "import { Effect, Schedule } from \"effect\"; function run(Schedule) { return Effect.retry(job, Schedule.spaced(20)) }",
+      "import { Effect as E } from \"effect\"; fetchItem.pipe(E.retry({ times: 2 }))"
+    ],
+    "invalid": [
+      "import { Effect, Schedule } from \"effect\"; Effect.retry(job, {schedule: Schedule.spaced(10), times: Infinity})",
+      "import { Effect, Schedule } from \"effect\"; const count = Number.POSITIVE_INFINITY; Effect.retry(job, {times: count})",
+      "import { Effect, Schedule } from \"effect\"; Effect.retry(job, Schedule.recurs(Infinity))",
+      "import { Effect, Schedule } from \"effect\"; Effect.retry(job, Schedule.forever.pipe(Schedule.upTo({times: Infinity})))",
+      "import { Effect as E, Schedule } from \"effect\"; fetchItem.pipe(E.retry(Schedule.spaced(200)))"
+    ]
+  },
+  "anti-slop-effect/no-input-sized-concurrency": {
+    "valid": [
+      "import { Effect } from \"effect\"; Effect.all(items, { concurrency: pool.length })"
+    ],
+    "invalid": [
+      "import * as E from \"effect/Effect\"; E.forEach(items, run, { concurrency: items.length })"
+    ]
+  },
+  "anti-slop-effect/review-retry-filter": {
+    "valid": [
+      "import { Effect } from \"effect\"; Effect.retry(request, { times: 2, while: transient })"
+    ],
+    "invalid": [
+      "import { Effect as E } from \"effect\"; request.pipe(E.retry({ times: 2 }))"
+    ]
+  },
+  "anti-slop-effect/throw-in-effect-gen": {
+    "valid": [
+      "import { Effect } from \"effect\"; Effect.gen(function*(){return yield* Effect.fail(failure)})",
+      "import { Effect } from \"effect\"; Effect.gen(function*(){yield* Effect.try({try:()=>{throw err},catch:map})})"
+    ],
+    "invalid": [
+      "import {Effect as E} from \"effect\"; E.fnUntraced(function*(){throw new Error()})"
+    ]
+  },
+  "anti-slop-effect/require-cause-when-narrowing": {
+    "valid": [
+      "import { Effect } from \"effect\"; read.pipe(Effect.mapError((cause) => new BadRequest({cause})))"
+    ],
+    "invalid": [
+      "import { Effect } from \"effect\"; read.pipe(Effect.mapError(() => new BadRequest()))"
+    ]
+  },
+
   "typescript/no-explicit-any": {
     valid: ["const value: unknown = input"],
     invalid: ["const value: any = input"]
