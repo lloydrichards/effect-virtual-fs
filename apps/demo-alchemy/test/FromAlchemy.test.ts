@@ -26,12 +26,15 @@ const fixture = () => {
 
   const raw = {
     // oxlint-disable-next-line effecttsgo/async-function -- Mimics the native R2 binding Promise API.
-    get: async () =>
-      record === null ? null : {
-        ...record,
+    get: async () => {
+      const current = record
+
+      return current === null ? null : {
+        ...current,
         body: new ReadableStream(),
-        bytes: () => Effect.succeed(new Uint8Array(record!.bytes))
-      },
+        bytes: () => Effect.succeed(new Uint8Array(current.bytes))
+      }
+    },
     // oxlint-disable-next-line effecttsgo/async-function -- Mimics the native R2 binding Promise API.
     put: async (_key: string, image: Uint8Array, options: {
       onlyIf: { etagMatches?: string; etagDoesNotMatch?: string }
