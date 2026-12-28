@@ -40,7 +40,12 @@ const limits = {
 
 const identity = (uid: number) => ({ identity: { uid, gid: uid, groups: [], privileged: false }, umask: 0o022 })
 
-const failure = (cause: unknown) => new WorkbenchError({ message: String(cause) })
+// Project before formatting. A program can throw an error with a throwing cause getter.
+const displayFailure = (cause: Cause.Cause<WorkbenchError>) => {
+  const diagnostics = Cause.map(cause, ({ name, message, stack }) => ({ name, message, stack }))
+
+  return Cause.prettyErrors(diagnostics).map((error) => error.stack ?? error.message).join("\n")
+}
 
 type Routing = ReturnType<typeof create> & { mount(): string; unmount(): void }
 
@@ -116,7 +121,7 @@ export const makeWorkspace = Effect.gen(function*() {
 
         const provider = yield* NodeVirtualProvider.bind(volume, { caller: identity(uid) }).pipe(
           Effect.provideService(Scope.Scope, scope),
-          Effect.mapError(failure)
+          Effect.mapError(WorkbenchError.fromCause)
         )
 
         return yield* Effect.try({
@@ -127,7 +132,7 @@ export const makeWorkspace = Effect.gen(function*() {
 
             return root
           },
-          catch: failure
+          catch: WorkbenchError.fromCause
         })
       }).pipe(Effect.onError(() => Scope.close(scope, Exit.void)))
 
@@ -149,14 +154,14 @@ export const makeWorkspace = Effect.gen(function*() {
 
   const view = Effect.gen(function*() {
     if (!volume) return yield* new WorkbenchError({ message: "Workspace has not started" })
-    const viewer = yield* volume.caller(identity(3000)).pipe(Effect.mapError(failure))
+    const viewer = yield* volume.caller(identity(3000)).pipe(Effect.mapError(WorkbenchError.fromCause))
     const files: Array<{ path: string; text: string }> = []
 
     for (const file of ["/src/index.ts", "/src/format.ts", "/dist/index.js", "/dist/format.js"]) {
       const bytes = yield* viewer.readFile(file).pipe(
         Effect.asSome,
         Effect.catchIf((error) => error.code === "NotFound", () => Effect.succeed(Option.none<Uint8Array>())),
-        Effect.mapError(failure)
+        Effect.mapError(WorkbenchError.fromCause)
       )
 
       if (Option.isSome(bytes)) files.push({ path: file, text: Buffer.from(bytes.value).toString() })
@@ -164,9 +169,12 @@ export const makeWorkspace = Effect.gen(function*() {
 
     const changes: Array<{ kind: string; path: string }> = []
 
-    for (const change of yield* volume.changes().pipe(Effect.mapError(failure))) {
+    for (const change of yield* volume.changes().pipe(Effect.mapError(WorkbenchError.fromCause))) {
       const entry = Predicate.isTagged(change, "Renamed") ? change.to : change.path
-      changes.push({ kind: change._tag, path: yield* BytePath.toString(entry).pipe(Effect.mapError(failure)) })
+      changes.push({
+        kind: change._tag,
+        path: yield* BytePath.toString(entry).pipe(Effect.mapError(WorkbenchError.fromCause))
+      })
     }
 
     return {
@@ -186,13 +194,13 @@ export const makeWorkspace = Effect.gen(function*() {
   const execute = Effect.fn("Workspace.execute")(function*(command: InternalCommand) {
     if (command.action === "boot") {
       const base = command.snapshot
-        ? yield* Vfs.decodeSnapshot(command.snapshot, limits).pipe(Effect.mapError(failure))
+        ? yield* Vfs.decodeSnapshot(command.snapshot, limits).pipe(Effect.mapError(WorkbenchError.fromCause))
         : yield* Vfs.fromFixture(fixture(), { execution: "sync" }).pipe(
           Effect.flatMap((seed) => seed.snapshot),
-          Effect.mapError(failure)
+          Effect.mapError(WorkbenchError.fromCause)
         )
 
-      volume = yield* Vfs.makeOverlay(base, { execution: "sync" }).pipe(Effect.mapError(failure))
+      volume = yield* Vfs.makeOverlay(base, { execution: "sync" }).pipe(Effect.mapError(WorkbenchError.fromCause))
       generation = command.generation
       revision = 0
       build = null
@@ -201,7 +209,7 @@ export const makeWorkspace = Effect.gen(function*() {
       notice = command.snapshot
         ? "Save point restored. Compile before running."
         : "Ready. Edit a source file, then compile and run."
-      const snapshot = yield* Vfs.encodeSnapshot(base, limits).pipe(Effect.mapError(failure))
+      const snapshot = yield* Vfs.encodeSnapshot(base, limits).pipe(Effect.mapError(WorkbenchError.fromCause))
 
       return { view: yield* view, snapshot } satisfies Reply
     }
@@ -216,11 +224,11 @@ export const makeWorkspace = Effect.gen(function*() {
       return yield* new WorkbenchError({ message: "Compile your edited files before running." })
     }
 
-    const editor = yield* volume.caller(identity(1000)).pipe(Effect.mapError(failure))
+    const editor = yield* volume.caller(identity(1000)).pipe(Effect.mapError(WorkbenchError.fromCause))
     let edited = false
 
     for (const edit of command.edits) {
-      const bytes = yield* editor.readFile(edit.path).pipe(Effect.mapError(failure))
+      const bytes = yield* editor.readFile(edit.path).pipe(Effect.mapError(WorkbenchError.fromCause))
 
       if (Buffer.from(bytes).toString() === edit.text) continue
 
@@ -230,7 +238,7 @@ export const makeWorkspace = Effect.gen(function*() {
       }
 
       yield* editor.writeFile(edit.path, Buffer.from(edit.text), { access: "write", truncate: true }).pipe(
-        Effect.mapError(failure)
+        Effect.mapError(WorkbenchError.fromCause)
       )
     }
 
@@ -287,13 +295,13 @@ export const makeWorkspace = Effect.gen(function*() {
               return !emitted.emitSkipped &&
                 ![...pre, ...emitted.diagnostics].some((item) => item.category === ts.DiagnosticCategory.Error)
             },
-            catch: failure
+            catch: WorkbenchError.fromCause
           }))
       )
 
       if (Exit.isSuccess(checked) && checked.value) build = { ...pending, status: "success" }
       else if (Exit.isFailure(checked)) {
-        pending.diagnostics.push({ code: 0, file: "", line: 0, message: Cause.pretty(checked.cause) })
+        pending.diagnostics.push({ code: 0, file: "", line: 0, message: displayFailure(checked.cause) })
       }
 
       notice = build.status === "success"
@@ -345,12 +353,12 @@ export const makeWorkspace = Effect.gen(function*() {
             try: () => {
               require(`${root}/dist/index.js`)
             },
-            catch: failure
+            catch: WorkbenchError.fromCause
           })
         }))))
 
       if (Exit.isFailure(result)) {
-        const message = Cause.pretty(result.cause)
+        const message = displayFailure(result.cause)
         const remaining = Math.max(0, 32000 - size)
 
         if (message.length > remaining) truncated = true
@@ -359,9 +367,15 @@ export const makeWorkspace = Effect.gen(function*() {
       } else runRevision = revision
       notice = Exit.isSuccess(result) ? "Executed emitted JavaScript with Node." : "Node execution failed."
     } else if (command.action === "save") {
-      const captured = yield* volume.capture().pipe(Effect.mapError(failure))
-      const snapshot = yield* Vfs.encodeSnapshot(captured.snapshot, limits).pipe(Effect.mapError(failure))
-      volume = yield* Vfs.makeOverlay(captured.snapshot, { execution: "sync" }).pipe(Effect.mapError(failure))
+      const captured = yield* volume.capture().pipe(Effect.mapError(WorkbenchError.fromCause))
+
+      const snapshot = yield* Vfs.encodeSnapshot(captured.snapshot, limits).pipe(
+        Effect.mapError(WorkbenchError.fromCause)
+      )
+
+      volume = yield* Vfs.makeOverlay(captured.snapshot, { execution: "sync" }).pipe(
+        Effect.mapError(WorkbenchError.fromCause)
+      )
       generation++
       revision = 0
       checkpoint++

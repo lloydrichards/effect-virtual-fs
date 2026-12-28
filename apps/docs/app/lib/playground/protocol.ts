@@ -33,7 +33,16 @@ export { Mutation }
 
 export class WorkspaceError extends Schema.TaggedError<WorkspaceError>()("WorkspaceError", {
   message: Schema.String
-}) {}
+}) {
+  static fromCause(this: void, cause: unknown): WorkspaceError {
+    if (Schema.is(WorkspaceError)(cause)) return cause
+
+    // Retain the local exception without sending it through the worker protocol.
+    const message = cause instanceof Error ? cause.message : String(cause)
+
+    return Object.defineProperty(new WorkspaceError({ message }), "cause", { value: cause })
+  }
+}
 
 export class WorkspaceRpc extends RpcGroup.make(
   Rpc.make("open", { payload: { restore: Schema.Boolean }, error: WorkspaceError }),

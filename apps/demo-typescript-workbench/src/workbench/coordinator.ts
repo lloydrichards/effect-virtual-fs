@@ -7,7 +7,6 @@ import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as RpcClient from "effect/rpc/RpcClient"
-import * as Schema from "effect/Schema"
 import * as Scope from "effect/Scope"
 import * as Semaphore from "effect/Semaphore"
 import { Worker } from "node:worker_threads"
@@ -190,9 +189,7 @@ export const makeCoordinator = Effect.fnUntraced(function*(runTimeout = 3000) {
 
     // The caller owns only its wait. Accepted commands retain the workbench lifetime.
     const pending = yield* command(input).pipe(
-      Effect.mapError((cause) =>
-        Schema.is(WorkbenchError)(cause) ? cause : new WorkbenchError({ message: String(cause) })
-      ),
+      Effect.mapError(WorkbenchError.fromCause),
       Effect.forkIn(commands)
     )
 

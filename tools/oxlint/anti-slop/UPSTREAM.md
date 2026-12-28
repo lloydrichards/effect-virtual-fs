@@ -65,7 +65,8 @@ The generator throw check is based on mpsuesser/oxlint-plugin-effect at `3d2203a
 The selected runtime, stream and recovery checks in `vendor/effect-oxlint` originate in
 [Effect Oxlint 0.32.4](https://github.com/cevr/effect-oxlint/tree/c3326134ce0151d845ea103aeac08c1461355939/src).
 The MIT license and notices are included. We removed an unused runtime helper. Both concurrency checks use the shared
-fixed-collection analysis. The retry filter and cause checks remain inventory suggestions.
+fixed-collection analysis. The retry filter remains advisory. The cause check follows the coverage registry.
+Worker errors keep their cause local so RPC payloads retain their original shape.
 
 ## Generated code and test checks
 

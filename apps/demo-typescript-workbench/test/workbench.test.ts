@@ -3,10 +3,23 @@
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
+import * as Schema from "effect/Schema"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { makeCoordinator } from "../src/workbench/coordinator.ts"
-import type { Command, View } from "../src/workbench/domain.ts"
+import { type Command, type View, WorkbenchError } from "../src/workbench/domain.ts"
+
+void test("should keep local causes out of workbench RPC errors", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const cause = new Error("Mount failed", { cause: "private details" })
+    const error = WorkbenchError.fromCause(cause)
+    const reply = { _tag: "WorkbenchError", message: String(cause) }
+
+    assert.strictEqual(error.cause, cause)
+    assert.strictEqual(WorkbenchError.fromCause(error), error)
+    assert.deepStrictEqual(yield* Schema.encodeEffect(WorkbenchError)(error), reply)
+    assert.deepStrictEqual(error.toJSON(), reply)
+  })))
 
 void test("should recover from compiler and execution failures on mounted files", {
   timeout: 180000
@@ -66,6 +79,14 @@ void test("should recover from compiler and execution failures on mounted files"
     assert.equal(state.runRevision, null)
     assert.match(state.output.map((item) => item.text).join(""), /EACCES/)
     assert.match(state.files.find((file) => file.path === "/src/format.ts")!.text, /CHANGED/)
+
+    state = yield* command("compileRun", [{
+      path: "/src/index.ts",
+      text:
+        "throw Object.defineProperty(new Error(\"outer failure\"), \"cause\", { get() { throw new Error(\"nested access\") } })"
+    }])
+    assert.equal(state.notice, "Node execution failed.")
+    assert.ok(state.output.some((item) => item.channel === "stderr" && item.text.includes("outer failure")))
 
     const inFlight = yield* coordinator.command({
       action: "compileRun",

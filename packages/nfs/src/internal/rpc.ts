@@ -4,7 +4,14 @@ import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
 import type { NfsPeer } from "../NfsServer.js"
-import { type DecodeLimits, type DecoderSession, make, XdrCodec, type XdrEncodeError } from "./xdr.js"
+import {
+  type DecodeLimits,
+  type DecoderSession,
+  make,
+  XdrCodec,
+  type XdrDecodeError,
+  type XdrEncodeError
+} from "./xdr.js"
 
 /** @internal */
 export interface RpcLimits extends DecodeLimits {
@@ -111,17 +118,13 @@ export class RpcPolicyDenied extends Data.TaggedError("RpcPolicyDenied")<{}> {}
 class CredentialError extends Data.TaggedError("CredentialError")<{
   readonly detail: string
   readonly status: typeof AUTH_BADCRED | typeof AUTH_TOOWEAK
-}> {
-  constructor(message: string, status: typeof AUTH_BADCRED | typeof AUTH_TOOWEAK = AUTH_BADCRED) {
-    super({ detail: message, status })
-  }
-}
+  readonly cause?: XdrDecodeError
+}> {}
 
-class VerifierError extends Data.TaggedError("VerifierError")<{ readonly detail: string }> {
-  constructor(message: string) {
-    super({ detail: message })
-  }
-}
+class VerifierError extends Data.TaggedError("VerifierError")<{
+  readonly detail: string
+  readonly cause?: XdrDecodeError
+}> {}
 
 const AuthSysCodec = (limits: RpcLimits) =>
   XdrCodec.struct({
@@ -146,16 +149,23 @@ const decodeAuth = (reader: DecoderSession, limits: RpcLimits): Effect.Effect<Cr
 
     // RPCSEC_GSS is recognized but not implemented. Do not fall back to AUTH_SYS or AUTH_NONE.
     if (flavor === RPCSEC_GSS) {
-      return yield* new CredentialError("RPCSEC_GSS is not implemented", AUTH_TOOWEAK)
+      return yield* new CredentialError({ detail: "RPCSEC_GSS is not implemented", status: AUTH_TOOWEAK })
     }
 
-    if (flavor !== AUTH_SYS) return yield* new CredentialError("Unsupported RPC authentication flavor")
+    if (flavor !== AUTH_SYS) {
+      return yield* new CredentialError({ detail: "Unsupported RPC authentication flavor", status: AUTH_BADCRED })
+    }
 
     const value = yield* auth.read(AuthSysCodec(limits))
     yield* auth.finish
 
     return Credentials.Sys(value)
-  }).pipe(Effect.catchTag("XdrDecodeError", (error) => Effect.fail(new CredentialError(error.message))))
+  }).pipe(
+    Effect.catchTag(
+      "XdrDecodeError",
+      (error) => Effect.fail(new CredentialError({ detail: error.message, status: AUTH_BADCRED, cause: error }))
+    )
+  )
 
 const decodeVerifier = (reader: DecoderSession, limits: RpcLimits): Effect.Effect<void, VerifierError> =>
   Effect.gen(function*() {
@@ -163,9 +173,14 @@ const decodeVerifier = (reader: DecoderSession, limits: RpcLimits): Effect.Effec
     const body = yield* reader.read(XdrCodec.opaque(ByteSize.min(limits.maxAuthBytes, ByteSize.bytes(400))))
 
     if (flavor !== AUTH_NONE || body.length !== 0) {
-      return yield* new VerifierError("Only an empty AUTH_NONE verifier is accepted")
+      return yield* new VerifierError({ detail: "Only an empty AUTH_NONE verifier is accepted" })
     }
-  }).pipe(Effect.catchTag("XdrDecodeError", (error) => Effect.fail(new VerifierError(error.message))))
+  }).pipe(
+    Effect.catchTag(
+      "XdrDecodeError",
+      (error) => Effect.fail(new VerifierError({ detail: error.message, cause: error }))
+    )
+  )
 
 const AcceptedPrefixCodec = XdrCodec.struct({
   xid: XdrCodec.uint32,

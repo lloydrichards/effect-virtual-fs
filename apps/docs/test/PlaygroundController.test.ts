@@ -1,9 +1,22 @@
 import * as VfsError from "@effect-vfs/core/VfsError"
-import { Deferred, Effect, Fiber } from "effect"
+import { Deferred, Effect, Fiber, Schema } from "effect"
 import { expect, test } from "vitest"
 import { type Command, initialPlayground, makeWorkspaceController } from "../app/lib/playground/controller"
 import { PlaygroundError } from "../app/lib/playground/error"
+import { WorkspaceError } from "../app/lib/playground/protocol"
 import { openVolume } from "../app/lib/playground/volume"
+
+test("workspace errors keep the local cause out of worker replies", () =>
+  Effect.runPromise(Effect.gen(function*() {
+    const cause = new Error("Cannot open file", { cause: "private details" })
+    const error = WorkspaceError.fromCause(cause)
+    const reply = { _tag: "WorkspaceError", message: cause.message }
+
+    expect(error.cause).toBe(cause)
+    expect(WorkspaceError.fromCause(error)).toBe(error)
+    expect(yield* Schema.encodeEffect(WorkspaceError)(error)).toEqual(reply)
+    expect(error.toJSON()).toEqual(reply)
+  })))
 
 const fixture = (options: Partial<Parameters<typeof makeWorkspaceController>[0]> = {}) => {
   let state = initialPlayground

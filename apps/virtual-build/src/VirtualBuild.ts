@@ -4,7 +4,10 @@ import { build, type Plugin } from "vite"
 
 export class BuildError extends Data.TaggedError("BuildError")<{ readonly cause: unknown }> {}
 
-class VirtualModuleError extends Data.TaggedError("VirtualModuleError")<{ readonly message: string }> {}
+class VirtualModuleError extends Data.TaggedError("VirtualModuleError")<{
+  readonly message: string
+  readonly cause?: Vfs.VfsError
+}> {}
 
 const prefix = "\0effect-vfs:"
 
@@ -29,7 +32,9 @@ export const buildVirtual = Effect.fn("VirtualBuild.build")(function*(caller: Vf
   // Vite invokes these callbacks outside the Effect fiber; preserve its service context.
   const run = <A>(effect: Effect.Effect<A, Vfs.VfsError>, path: string) =>
     runPromise(effect.pipe(
-      Effect.mapError((error) => new VirtualModuleError({ message: `Virtual module ${path}: ${error.code}` }))
+      Effect.mapError((error) =>
+        new VirtualModuleError({ message: `Virtual module ${path}: ${error.code}`, cause: error })
+      )
     ))
 
   const plugin: Plugin = {
@@ -64,7 +69,9 @@ export const buildVirtual = Effect.fn("VirtualBuild.build")(function*(caller: Vf
 
         const resolved = yield* caller.realPath(path).pipe(
           Effect.flatMap(Vfs.pathToBytes),
-          Effect.mapError((error) => new VirtualModuleError({ message: `Virtual module ${path}: ${error.code}` }))
+          Effect.mapError((error) =>
+            new VirtualModuleError({ message: `Virtual module ${path}: ${error.code}`, cause: error })
+          )
         )
 
         return prefix + new TextDecoder().decode(resolved)
