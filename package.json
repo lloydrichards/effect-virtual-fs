@@ -34,17 +34,23 @@
     "lint:effects": "bun tools/checks/effects.mjs",
     "version-packages": "changeset version",
     "test:node": "bun run --cwd packages/node test && bun run --cwd packages/node test:consumer",
-    "test:tooling": "bun tools/oxlint/test/run.mjs && bun test tools/checks/test tools/oxlint/test && bun run --cwd apps/docs test",
-    "check": "bun run format:check && bun tools/checks/repository.mjs && bun tools/checks/boundaries.mjs && bun run lint:integrity"
+    "test:tooling": "bun tools/oxlint/test/run.mjs && bun test tools/checks/test tools/oxlint/test && bun run --cwd apps/docs test && bun run check:jev",
+    "check": "bun run format:check && bun tools/checks/repository.mjs && bun tools/checks/boundaries.mjs && bun run lint:integrity",
+    "lint:jev": "bun --no-env-file tools/jev/main.ts",
+    "check:jev": "tsc -p tools/jev/tsconfig.json && bun --no-env-file test tools/jev"
   },
   "devDependencies": {
     "@changesets/changelog-github": "^2.0.1",
     "@changesets/cli": "^3.2.0",
+    "@effect/ai-openai": "4.2.2",
     "@effect/docgen": "~4.2.2",
+    "@effect/platform-bun": "4.2.2",
     "@effect/platform-node-shared": "4.2.2",
     "@effect/tsgo": "0.80.0",
     "@effect/vitest": "4.2.2",
     "@oxlint/plugins": "1.99.0",
+    "@types/bun": "^1.5.0",
+    "@types/node": "26.6.12",
     "dprint": "^0.67.2",
     "effect": "4.2.2",
     "fallow": "4.1.0",
@@ -55,6 +61,7 @@
     "tsx": "4.23.16",
     "turbo": "^2.11.17",
     "typescript": "7.1.2",
+    "typescript-js": "npm:typescript@5.9.3",
     "vitest": "^5.1.2"
   },
   "engines": {

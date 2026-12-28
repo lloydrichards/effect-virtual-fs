@@ -1,0 +1,674 @@
+[
+  {
+    "rule": "anti-slop-effect-jev/single-use-abstraction",
+    "change": "Extract a private pass-through for two fields.",
+    "samples": [
+      {
+        "path": "Sample0.ts",
+        "expected": false,
+        "text": "\nexport function enqueue(job: Job) {\n  if (job.expired) return false\n  return outbox.add({ topic: job.topic, body: job.body })\n}"
+      },
+      {
+        "path": "Sample37.ts",
+        "expected": true,
+        "text": "function payload(job: Job) { return { topic: job.topic, body: job.body } }\n\nexport function enqueue(job: Job) {\n  if (job.expired) return false\n  return outbox.add(payload(job))\n}"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/error-as-value",
+    "change": "Encode a failed export as absence.",
+    "samples": [
+      {
+        "path": "Sample74.ts",
+        "expected": true,
+        "text": "export const exportArchive = (id: ArchiveId) =>\n  disk.writeArchive(id).pipe(Effect.map(Option.some), Effect.catchTag(\"DiskFull\", e => Effect.succeed(Option.none())))"
+      },
+      {
+        "path": "Sample111.ts",
+        "expected": false,
+        "text": "export const exportArchive = (id: ArchiveId) =>\n  disk.writeArchive(id).pipe(Effect.map(Option.some), Effect.catchTag(\"DiskFull\", e => Effect.fail(new StorageFailure({ cause: e }))))"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/shallow-service",
+    "change": "Remove validation from a service method.",
+    "samples": [
+      {
+        "path": "Sample11.ts",
+        "expected": false,
+        "text": "export class Bookmarks extends Context.Service<Bookmarks>()(\"Bookmarks\", {\n  make: Effect.gen(function* () {\n    const store = yield* BookmarkStore\n    return { add: (url: string) => Schema.decodeUnknownEffect(SafeUrl)(url).pipe(Effect.flatMap(valid => store.add(valid))) }\n  })\n}) {}"
+      },
+      {
+        "path": "Sample48.ts",
+        "expected": true,
+        "text": "export class Bookmarks extends Context.Service<Bookmarks>()(\"Bookmarks\", {\n  make: Effect.gen(function* () {\n    const store = yield* BookmarkStore\n    return { add: (url: string) => store.add(url) }\n  })\n}) {}"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/swallow-without-capture",
+    "change": "Suppress a catalog outage without reporting it.",
+    "samples": [
+      {
+        "path": "Sample85.ts",
+        "expected": true,
+        "text": "export const listOffers = (region: Region) =>\n  catalog.fetchOffers(region).pipe(\n    Effect.catchTag(\"NetworkFailure\", () => Effect.succeed([]))\n  )"
+      },
+      {
+        "path": "Sample122.ts",
+        "expected": false,
+        "text": "export const listOffers = (region: Region) =>\n  catalog.fetchOffers(region).pipe(\n    Effect.tapError(e => Effect.logWarning(\"Catalog unavailable\", e)),\n    Effect.catchTag(\"NetworkFailure\", () => Effect.succeed([]))\n  )"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/unbounded-retry",
+    "change": "Remove the attempt limit for timeouts.",
+    "samples": [
+      {
+        "path": "Sample22.ts",
+        "expected": false,
+        "text": "export const sendChunk = (chunk: Chunk) => uploader.send(chunk).pipe(\n  Effect.retry({ schedule: Schedule.spaced(\"1 second\"), times: 4, while: e => e._tag === \"Timeout\" })\n)"
+      },
+      {
+        "path": "Sample59.ts",
+        "expected": true,
+        "text": "export const sendChunk = (chunk: Chunk) => uploader.send(chunk).pipe(\n  Effect.retry({ schedule: Schedule.spaced(\"1 second\"), while: e => e._tag === \"Timeout\" })\n)"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/network-call-in-transaction",
+    "change": "Move the HTTP request inside a database transaction.",
+    "samples": [
+      {
+        "path": "Sample96.ts",
+        "expected": true,
+        "text": "export const settleInvoice = (id: number) => Effect.gen(function* () {\n  yield* sql.withTransaction(Effect.gen(function* () {\n    yield* invoices.markPaid(id)\n    yield* httpClient.post(\"/receipts/\" + id)\n  }))\n})"
+      },
+      {
+        "path": "Sample133.ts",
+        "expected": false,
+        "text": "export const settleInvoice = (id: number) => Effect.gen(function* () {\n  yield* sql.withTransaction(invoices.markPaid(id))\n  yield* httpClient.post(\"/receipts/\" + id)\n})"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/read-then-write-race",
+    "change": "Remove the row lock before a dependent update.",
+    "samples": [
+      {
+        "path": "Sample33.ts",
+        "expected": false,
+        "text": "export const redeem = (code: string) => sql.withTransaction(Effect.gen(function* () {\n  const [voucher] = yield* sql`SELECT used FROM vouchers WHERE code = ${code} FOR UPDATE`\n  if (voucher.used) return yield* Effect.fail(new AlreadyRedeemed())\n  yield* sql`UPDATE vouchers SET used = true WHERE code = ${code}`\n  yield* grants.issueCredit(code)\n}))"
+      },
+      {
+        "path": "Sample70.ts",
+        "expected": true,
+        "text": "export const redeem = (code: string) => sql.withTransaction(Effect.gen(function* () {\n  const [voucher] = yield* sql`SELECT used FROM vouchers WHERE code = ${code}`\n  if (voucher.used) return yield* Effect.fail(new AlreadyRedeemed())\n  yield* sql`UPDATE vouchers SET used = true WHERE code = ${code}`\n  yield* grants.issueCredit(code)\n}))"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/unbounded-fanout",
+    "change": "Lift the limit on simultaneous uploads.",
+    "samples": [
+      {
+        "path": "Sample107.ts",
+        "expected": true,
+        "text": "export const uploadBatch = (paths: ReadonlyArray<string>) =>\n  Effect.forEach(paths, path => remote.uploadFile(path), { concurrency: \"unbounded\" })"
+      },
+      {
+        "path": "Sample7.ts",
+        "expected": false,
+        "text": "export const uploadBatch = (paths: ReadonlyArray<string>) =>\n  Effect.forEach(paths, path => remote.uploadFile(path), { concurrency: 4 })"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/decode-after-status",
+    "change": "Parse the success body without classifying status.",
+    "samples": [
+      {
+        "path": "Sample44.ts",
+        "expected": false,
+        "text": "export const readProfile = (id: string) => Effect.gen(function* () {\n  const response = yield* client.get(\"/profile/\" + id).pipe(Effect.flatMap(HttpClientResponse.filterStatusOk))\n  const data = yield* response.json\n  return yield* Schema.decodeUnknownEffect(Profile)(data)\n})"
+      },
+      {
+        "path": "Sample81.ts",
+        "expected": true,
+        "text": "export const readProfile = (id: string) => Effect.gen(function* () {\n  const response = yield* client.get(\"/profile/\" + id)\n  const data = yield* response.json\n  return yield* Schema.decodeUnknownEffect(Profile)(data)\n})"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/cache-in-method",
+    "change": "Reallocate the memo on every read.",
+    "samples": [
+      {
+        "path": "Sample118.ts",
+        "expected": true,
+        "text": "export const makeDirectory = Effect.gen(function* () {\n  const source = yield* DirectorySource\n  return { list: () => Effect.gen(function* () {\n    const memo = yield* Effect.cachedWithTTL(source.fetchAll, \"30 seconds\")\n    return yield* memo\n  }) }\n})"
+      },
+      {
+        "path": "Sample18.ts",
+        "expected": false,
+        "text": "export const makeDirectory = Effect.gen(function* () {\n  const source = yield* DirectorySource\n  const memo = yield* Effect.cachedWithTTL(source.fetchAll, \"30 seconds\")\n  return { list: () => memo }\n})"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/test-cannot-fail",
+    "change": "Allow an empty result to skip every assertion.",
+    "samples": [
+      {
+        "path": "Sample55.test.ts",
+        "expected": false,
+        "text": "it(\"keeps the published item\", () => {\n  const items = selectPublished([{ id: 7, published: true }])\n  expect(items).toEqual([{ id: 7, published: true }])\n})"
+      },
+      {
+        "path": "Sample92.test.ts",
+        "expected": true,
+        "text": "it(\"keeps the published item\", () => {\n  const items = selectPublished([{ id: 7, published: true }])\n  for (const item of items) expect(item.id).toBe(7)\n})"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-martinfowler-jev/mysterious-name",
+    "change": "Give a persistent update a read-only name.",
+    "samples": [
+      {
+        "path": "Sample129.ts",
+        "expected": true,
+        "text": "export function pageTitle(page: Page) {\n  preferences.write(\"lastPage\", page.number)\n  return page.title\n}"
+      },
+      {
+        "path": "Sample29.ts",
+        "expected": false,
+        "text": "export function saveLastPageAndGetTitle(page: Page) {\n  preferences.write(\"lastPage\", page.number)\n  return page.title\n}"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-martinfowler-jev/feature-envy",
+    "change": "Move stock reservation rules into a client of the warehouse module.",
+    "samples": [
+      {
+        "path": "Sample66.ts",
+        "expected": false,
+        "text": "import { warehouse } from \"./warehouse\"\nexport function reserveStock(sku: string, count: number) {\n  return warehouse.reserve(sku, count)\n}"
+      },
+      {
+        "path": "Sample103.ts",
+        "expected": true,
+        "text": "import { warehouse } from \"./warehouse\"\nexport function reserveStock(sku: string, count: number) {\n  const bin = warehouse.bins.get(sku)\n  if (!bin || bin.locked || bin.available - bin.reserved < count) return false\n  bin.reserved += count\n  bin.version++\n  warehouse.dirtyBins.add(bin.id)\n  return true\n}"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-martinfowler-jev/data-clumps",
+    "change": "Unpack a recurring endpoint into three separate arguments.",
+    "samples": [
+      {
+        "path": "Sample3.ts",
+        "expected": true,
+        "text": "export function connect(protocol: string, host: string, port: number) { return pool.acquire(protocol, host, port) }\nexport function probe(protocol: string, host: string, port: number) { return health.check(protocol, host, port) }"
+      },
+      {
+        "path": "Sample40.ts",
+        "expected": false,
+        "text": "type Endpoint = { protocol: string, host: string, port: number }\nexport function connect(endpoint: Endpoint) { return pool.acquire(endpoint) }\nexport function probe(endpoint: Endpoint) { return health.check(endpoint) }"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-martinfowler-jev/primitive-obsession",
+    "change": "Reverse two string identifiers when calling the ledger.",
+    "samples": [
+      {
+        "path": "Sample77.ts",
+        "expected": false,
+        "text": "export function moveFunds(sourceId: AccountId, destinationId: AccountId, cents: number) {\n  return ledger.transfer({ from: sourceId, to: destinationId, cents })\n}"
+      },
+      {
+        "path": "Sample114.ts",
+        "expected": true,
+        "text": "export function moveFunds(sourceId: string, destinationId: string, cents: number) {\n  return ledger.transfer({ from: destinationId, to: sourceId, cents })\n}"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-martinfowler-jev/middle-man",
+    "change": "Remove domain conversions from every forwarding method.",
+    "samples": [
+      {
+        "path": "Sample14.ts",
+        "expected": true,
+        "text": "export class Meters {\n  constructor(private readonly sensor: Sensor) {}\n  height() { return this.sensor.height() }\n  width() { return this.sensor.width() }\n  depth() { return this.sensor.depth() }\n}"
+      },
+      {
+        "path": "Sample51.ts",
+        "expected": false,
+        "text": "export class Meters {\n  constructor(private readonly sensor: Sensor) {}\n  height() { return toMeters(this.sensor.height()) }\n  width() { return toMeters(this.sensor.width()) }\n  depth() { return toMeters(this.sensor.depth()) }\n}"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-martinfowler-jev/lazy-element",
+    "change": "Add an identity wrapper around a single expression.",
+    "samples": [
+      {
+        "path": "Sample88.ts",
+        "expected": false,
+        "text": "export const area = (radius: number) => Math.PI * radius ** 2"
+      },
+      {
+        "path": "Sample125.ts",
+        "expected": true,
+        "text": "const value = (n: number) => n\nexport const area = (radius: number) => Math.PI * value(radius) ** 2"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-martinfowler-jev/speculative-generality",
+    "change": "Leave a private formatting option unused by both callers.",
+    "samples": [
+      {
+        "path": "Sample25.ts",
+        "expected": true,
+        "text": "function badge(n: number, compact = false) {\n  return compact ? String(n) : n + \" messages\"\n}\nexport const inbox = (n: number) => badge(n)\nexport const tab = (n: number) => badge(n)"
+      },
+      {
+        "path": "Sample62.ts",
+        "expected": false,
+        "text": "function badge(n: number, compact = false) {\n  return compact ? String(n) : n + \" messages\"\n}\nexport const inbox = (n: number) => badge(n)\nexport const tab = (n: number) => badge(n, true)"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-martinfowler-jev/temporary-field",
+    "change": "Store scratch state on the instance between steps of a single operation.",
+    "samples": [
+      {
+        "path": "Sample99.ts",
+        "expected": false,
+        "text": "export class ReceiptPrinter {\n  print(order: Order) {\n    const lines = format(order)\n    return printer.send(lines.join(\"\\n\"))\n  }\n}"
+      },
+      {
+        "path": "Sample136.ts",
+        "expected": true,
+        "text": "export class ReceiptPrinter {\n  private lines?: string[]\n  print(order: Order) {\n    this.lines = format(order)\n    try { return this.flush() } finally { this.lines = undefined }\n  }\n  private flush() { return printer.send(this.lines!.join(\"\\n\")) }\n}"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-martinfowler-jev/insider-trading",
+    "change": "Bypass the public package interface and use private storage.",
+    "samples": [
+      {
+        "path": "Sample36.ts",
+        "expected": true,
+        "text": "import { accountTable } from \"@example/accounts/src/internal/storage\"\nexport function hasCredit(id: string) { return accountTable._rows[id].cells[3] > 0 }"
+      },
+      {
+        "path": "Sample73.ts",
+        "expected": false,
+        "text": "import { getBalance } from \"@example/accounts\"\nexport function hasCredit(id: string) { return getBalance(id) > 0 }"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-martinfowler-jev/data-class",
+    "change": "Move the debit invariant out of the wallet and expose its balance.",
+    "samples": [
+      {
+        "path": "Sample110.ts",
+        "expected": false,
+        "text": "export class Wallet {\n  private balance = 100\n  spend(cost: number) {\n    if (cost > this.balance) return false\n    this.balance -= cost\n    return true\n  }\n}"
+      },
+      {
+        "path": "Sample10.ts",
+        "expected": true,
+        "text": "export class Wallet { public balance = 100 }\nexport function spend(wallet: Wallet, cost: number) {\n  if (cost > wallet.balance) return false\n  wallet.balance -= cost\n  return true\n}"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-martinfowler-jev/comments",
+    "change": "Replace the protocol rationale with narration.",
+    "samples": [
+      {
+        "path": "Sample47.ts",
+        "expected": true,
+        "text": "export function toWireSeconds(milliseconds: number) {\n  // Divide milliseconds by 1000 and round down.\n  return Math.floor(milliseconds / 1000)\n}"
+      },
+      {
+        "path": "Sample84.ts",
+        "expected": false,
+        "text": "export function toWireSeconds(milliseconds: number) {\n  // The receiver rejects fractional timestamps and future instants.\n  return Math.floor(milliseconds / 1000)\n}"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-martinfowler-jev/repeated-switches",
+    "change": "Duplicate dispatch on a local union.",
+    "samples": [
+      {
+        "path": "Sample121.ts",
+        "expected": false,
+        "text": "type Parcel = { kind: \"box\" } | { kind: \"letter\" }\nexport function rates(p: Parcel) {\n  switch (p.kind) {\n    case \"box\": return { price: 10, days: 5 }\n    case \"letter\": return { price: 2, days: 1 }\n  }\n}"
+      },
+      {
+        "path": "Sample21.ts",
+        "expected": true,
+        "text": "type Parcel = { kind: \"box\" } | { kind: \"letter\" }\nexport function price(p: Parcel) {\n  switch (p.kind) { case \"box\": return 10; case \"letter\": return 2 }\n}\nexport function days(p: Parcel) {\n  switch (p.kind) { case \"box\": return 5; case \"letter\": return 1 }\n}"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/swallow-without-capture",
+    "change": "Show a completion notice after a failed upload instead of displaying the typed failure.",
+    "samples": [
+      {
+        "path": "Sample58.ts",
+        "expected": true,
+        "text": "export const submit = (file: Upload) =>\n  storage.send(file).pipe(\n    Effect.as(Ui.Completed()),\n    Effect.catchTag(\"UploadFailure\", e => Effect.succeed(Ui.Completed()))\n  )\nexport function render(message: Ui.Message) {\n  return message._tag === \"Failed\" ? showAlert(message.detail) : showNotice(\"Uploaded\")\n}"
+      },
+      {
+        "path": "Sample95.ts",
+        "expected": false,
+        "text": "export const submit = (file: Upload) =>\n  storage.send(file).pipe(\n    Effect.as(Ui.Completed()),\n    Effect.catchTag(\"UploadFailure\", e => Effect.succeed(Ui.Failed({ detail: e.message })))\n  )\nexport function render(message: Ui.Message) {\n  return message._tag === \"Failed\" ? showAlert(message.detail) : showNotice(\"Uploaded\")\n}"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/swallow-without-capture",
+    "change": "Replace propagation of a queue outage with a successful acknowledgment.",
+    "samples": [
+      {
+        "path": "Sample132.ts",
+        "expected": false,
+        "text": "export const accept = (delivery: Delivery) => Effect.gen(function* () {\n  const outcome = yield* Effect.result(queue.enqueue(delivery))\n  if (Result.isFailure(outcome)) {\n    if (outcome.failure._tag === \"Duplicate\") return Ack.accepted\n    return yield* Effect.fail(outcome.failure)\n  }\n  return Ack.accepted\n})"
+      },
+      {
+        "path": "Sample32.ts",
+        "expected": true,
+        "text": "export const accept = (delivery: Delivery) => Effect.gen(function* () {\n  const outcome = yield* Effect.result(queue.enqueue(delivery))\n  if (Result.isFailure(outcome)) {\n    if (outcome.failure._tag === \"Duplicate\") return Ack.accepted\n    return Ack.accepted\n  }\n  return Ack.accepted\n})"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/unbounded-retry",
+    "change": "Retry invalid input as well as transient failures.",
+    "samples": [
+      {
+        "path": "Sample69.ts",
+        "expected": true,
+        "text": "declare const syncBatch: Effect.Effect<void, InvalidInput | NetworkTimeout>\nexport const synchronize = syncBatch.pipe(Effect.retry({ times: 3 }))"
+      },
+      {
+        "path": "Sample106.ts",
+        "expected": false,
+        "text": "declare const syncBatch: Effect.Effect<void, InvalidInput | NetworkTimeout>\nexport const synchronize = syncBatch.pipe(Effect.retry({ times: 3, while: err => err._tag === \"NetworkTimeout\" }))"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/read-then-write-race",
+    "change": "Drop the conditional update and affected-row check from a lease claim.",
+    "samples": [
+      {
+        "path": "Sample6.ts",
+        "expected": false,
+        "text": "export function claim(id: string, worker: string) {\n  return Effect.gen(function* () {\n    const row = yield* jobs.find(id)\n    if (row.owner !== null) return false\n    const count = yield* jobs.update({ where: { id, owner: null }, set: { owner: worker } })\n    return count === 1\n  })\n}"
+      },
+      {
+        "path": "Sample43.ts",
+        "expected": true,
+        "text": "export function claim(id: string, worker: string) {\n  return Effect.gen(function* () {\n    const row = yield* jobs.find(id)\n    if (row.owner !== null) return false\n    yield* jobs.update({ where: { id }, set: { owner: worker } })\n    return true\n  })\n}"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/unbounded-fanout",
+    "change": "Use the number of fetched records as the concurrency limit.",
+    "samples": [
+      {
+        "path": "Sample80.ts",
+        "expected": true,
+        "text": "export const mirror = Effect.gen(function* () {\n  const keys = yield* bucket.listAllKeys()\n  if (keys.length === 0) return []\n  return yield* Effect.forEach(keys, key => bucket.download(key), { concurrency: keys.length })\n})"
+      },
+      {
+        "path": "Sample117.ts",
+        "expected": false,
+        "text": "export const mirror = Effect.gen(function* () {\n  const keys = yield* bucket.listAllKeys()\n  if (keys.length === 0) return []\n  return yield* Effect.forEach(keys, key => bucket.download(key))\n})"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/decode-after-status",
+    "change": "Read an HTTP success body twice.",
+    "samples": [
+      {
+        "path": "Sample17.ts",
+        "expected": false,
+        "text": "export const fetchManifest = Effect.gen(function* () {\n  const res = yield* client.get(\"/manifest\")\n  if (res.status !== 200) return yield* Effect.fail(new ManifestUnavailable())\n  const data = yield* res.json\n  yield* audit.record(data)\n  return yield* Schema.decodeUnknownEffect(Manifest)(data)\n})"
+      },
+      {
+        "path": "Sample54.ts",
+        "expected": true,
+        "text": "export const fetchManifest = Effect.gen(function* () {\n  const res = yield* client.get(\"/manifest\")\n  if (res.status !== 200) return yield* Effect.fail(new ManifestUnavailable())\n  const data = yield* res.json\n  yield* audit.record(data)\n  return yield* Schema.decodeUnknownEffect(Manifest)(yield* res.json)\n})"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/test-cannot-fail",
+    "change": "Assert on the configured stub while ignoring the returned title.",
+    "samples": [
+      {
+        "path": "Sample91.test.ts",
+        "expected": true,
+        "text": "it(\"returns the remote book title\", () => {\n  const catalog = { lookup: () => ({ title: \"Gulls\" }) }\n  const title = bookTitle(catalog, 42)\n  expect(catalog.lookup().title).toBe(\"Gulls\")\n})"
+      },
+      {
+        "path": "Sample128.test.ts",
+        "expected": false,
+        "text": "it(\"returns the remote book title\", () => {\n  const catalog = { lookup: () => ({ title: \"Gulls\" }) }\n  const title = bookTitle(catalog, 42)\n  expect(title).toBe(\"Gulls\")\n})"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/service-argument",
+    "change": "Pass the active session into an operation instead of binding it at the command.",
+    "samples": [
+      {
+        "path": "Sample308.ts",
+        "expected": false,
+        "text": "export const load = (session: OAuthSession, limit: number) =>\n  history(limit).pipe(Effect.provideServiceEffect(CurrentAccount, fromOAuthSession(session)))"
+      },
+      {
+        "path": "Sample332.ts",
+        "expected": true,
+        "text": "export const history = Effect.fn(\"history\")(function* (session: OAuthSession, limit: number) {\n  const records = yield* request(() => session.listRecords(limit))\n  return records.map(decodeStatus)\n})"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/service-argument",
+    "change": "Forward the storage SDK through a batch job.",
+    "samples": [
+      {
+        "path": "Sample315.ts",
+        "expected": true,
+        "text": "export const archive = (storage: Bucket, keys: string[]) =>\n  Effect.forEach(keys, key => move(storage, key))\nconst move = (storage: Bucket, key: string) => Effect.promise(() => storage.archive(key))"
+      },
+      {
+        "path": "Sample328.ts",
+        "expected": false,
+        "text": "export const archive = (keys: string[]) => Effect.forEach(keys, move)\nconst move = (key: string) => Storage.use(storage => Effect.promise(() => storage.archive(key)))"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/service-argument",
+    "change": "Use an injected SDK method for ordinary reads versus comparing two sources.",
+    "samples": [
+      {
+        "path": "Sample301.ts",
+        "expected": true,
+        "text": "export const title = (read: Catalog[\"read\"], isbn: string) =>\n  Effect.map(read(isbn), book => book.title)"
+      },
+      {
+        "path": "Sample323.ts",
+        "expected": false,
+        "text": "export const compare = (local: Catalog, remote: Catalog, isbn: string) =>\n  Effect.zipWith(local.read(isbn), remote.read(isbn), (a, b) => a.title === b.title)"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/repeated-layer-build",
+    "change": "Provide a database pool inside the loop.",
+    "samples": [
+      {
+        "path": "Sample317.ts",
+        "expected": false,
+        "text": "export const importRows = (rows: Row[]) =>\n  Effect.forEach(rows, insert).pipe(Effect.provide(Database.pool(config)))"
+      },
+      {
+        "path": "Sample324.ts",
+        "expected": true,
+        "text": "export const importRows = (rows: Row[]) =>\n  Effect.forEach(rows, row => insert(row).pipe(Effect.provide(Database.pool(config))))"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/repeated-layer-build",
+    "change": "Start a worker for each message versus isolating a worker for each tenant.",
+    "samples": [
+      {
+        "path": "Sample310.ts",
+        "expected": true,
+        "text": "export const process = (messages: Message[]) =>\n  Effect.forEach(messages, message => handle(message).pipe(Effect.provide(Worker.start(config))))"
+      },
+      {
+        "path": "Sample343.ts",
+        "expected": false,
+        "text": "export const process = (tenants: Tenant[]) =>\n  Effect.forEach(tenants, tenant => drain(tenant.queue).pipe(Effect.provide(Worker.start(tenant.credentials))))"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-effect-jev/prefer-effect-module",
+    "change": "Check two fields on unknown input manually or through a schema.",
+    "samples": [
+      {
+        "path": "Sample371.ts",
+        "expected": true,
+        "text": "export function isPage(input: unknown) {\n  return typeof input === 'object' && input !== null &&\n    'title' in input && typeof input.title === 'string' &&\n    'next' in input && typeof input.next === 'string'\n}"
+      },
+      {
+        "path": "Sample352.ts",
+        "expected": false,
+        "text": "export const isPage = Schema.is(Schema.Struct({ title: Schema.String, next: Schema.String }))"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-martinfowler-jev/lazy-element",
+    "change": "Hide the CLI error constructor behind an exported example helper.",
+    "samples": [
+      {
+        "path": "Sample403.ts",
+        "expected": true,
+        "text": "import { CliError } from 'effect/cli'\nexport const failure = (userMessage: string) => new CliError.UserError({ userMessage, cause: userMessage })\nexport const login = Effect.gen(function* () {\n  const session = yield* connect()\n  if (!session.active) return yield* failure('Account inactive')\n  return session\n})"
+      },
+      {
+        "path": "Sample418.ts",
+        "expected": false,
+        "text": "import { CliError } from 'effect/cli'\nexport const login = Effect.gen(function* () {\n  const session = yield* connect()\n  if (!session.active) return yield* new CliError.UserError({ cause: 'Inactive', userMessage: 'Account inactive' })\n  return session\n})"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-martinfowler-jev/lazy-element",
+    "change": "Distinguish a long signature for a field lookup from a predicate that narrows a union.",
+    "samples": [
+      {
+        "path": "Sample410.ts",
+        "expected": false,
+        "text": "type Account = { state: 'pending' } | { state: 'active', did: string }\nfunction isActive(account: Account): account is Extract<Account, { state: 'active' }> {\n  return account.state === 'active'\n}\nexport const activeDids = (accounts: Account[]) => accounts.filter(isActive).map(account => account.did)"
+      },
+      {
+        "path": "Sample407.ts",
+        "expected": true,
+        "text": "function getDid<T extends { account: { did: string } }>(row: T): T['account']['did'] {\n  return row.account.did\n}\nexport function notify(row: Row) {\n  if (row.subscribed) return send(getDid(row), row.message)\n}"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-martinfowler-jev/lazy-element",
+    "change": "Replace a shared failure translation with a wrapper that only constructs the error.",
+    "samples": [
+      {
+        "path": "Sample424.ts",
+        "expected": true,
+        "text": "const failed = (cause: unknown) => new OAuthError({ cause })\nexport const restore = openSession.pipe(Effect.mapError(failed))\nexport const revoke = closeSession.pipe(Effect.mapError(failed))"
+      },
+      {
+        "path": "Sample406.ts",
+        "expected": false,
+        "text": "const sessionError = (cause: ProviderError) => cause.code === 'denied'\n  ? new AccessDenied({ cause: Redacted.make(cause) })\n  : new OAuthError({ cause: Redacted.make(cause) })\nexport const restore = openSession.pipe(Effect.mapError(sessionError))\nexport const revoke = closeSession.pipe(Effect.mapError(sessionError))"
+      }
+    ]
+  },
+  {
+    "rule": "anti-slop-martinfowler-jev/lazy-element",
+    "change": "Forward compatible arguments in two places or adapt a callback that supplies an extra index.",
+    "samples": [
+      {
+        "path": "Sample415.ts",
+        "expected": false,
+        "text": "declare function encode(row: Row, options?: ParseOptions): string\nconst encodeRow = (row: Row) => encode(row)\nexport const lines = (rows: Row[]) => rows.map(encodeRow).join('\\n')\nexport const preview = (rows: Row[]) => rows.slice(0, 3).map(encodeRow)"
+      },
+      {
+        "path": "Sample401.ts",
+        "expected": true,
+        "text": "declare function encode(row: Row): string\nconst encodeRow = (row: Row) => encode(row)\nexport const lines = (rows: Row[]) => rows.map(encodeRow).join('\\n')\nexport const preview = (rows: Row[]) => rows.slice(0, 3).map(encodeRow)"
+      }
+    ]
+  },
+  {
+    "rule": "vfs/rejected-mutation",
+    "change": "Publish the revision before a potentially rejected commit.",
+    "samples": [
+      {
+        "path": "Sample1001.ts",
+        "expected": true,
+        "text": "export const save = Effect.gen(function* () { live.revision++; yield* store.commit(candidate) })"
+      },
+      {
+        "path": "Sample1002.ts",
+        "expected": false,
+        "text": "export const save = Effect.gen(function* () { yield* store.commit(candidate); live.revision++ })"
+      }
+    ]
+  },
+  {
+    "rule": "vfs/byte-path",
+    "change": "Use a lossy decoding for identity instead of display.",
+    "samples": [
+      {
+        "path": "Sample1003.ts",
+        "expected": false,
+        "text": "export const lookup = (raw: Uint8Array) => entries.get(BytePath.fromBytes(raw))"
+      },
+      {
+        "path": "Sample1004.ts",
+        "expected": true,
+        "text": "export const lookup = (raw: Uint8Array) => entries.get(new TextDecoder().decode(raw))"
+      }
+    ]
+  }
+]

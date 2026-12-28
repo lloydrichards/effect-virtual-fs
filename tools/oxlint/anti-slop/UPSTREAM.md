@@ -42,3 +42,12 @@ The mode wrapper, diff parser, error and location helpers come from
 [effect-atproto e92e9cd4](https://github.com/lloydrichards/effect-atproto/tree/e92e9cd41679cba511740da797007b76903bc155/tools/oxlint/anti-slop),
 adapted there from K-Mistele/anti-slop at `82550e3682368fc31b4490c3891f6c6c8e07436c` under the included MIT license.
 Both local plugin entry points retain full diagnostic spans. Only explicitly enrolled rules use changed-line filtering.
+
+## JEV
+
+The questions, CLI, offline provider fixtures, usage estimates and synthetic benchmark in `tools/jev` are adapted
+from [effect-atproto e92e9cd4](https://github.com/lloydrichards/effect-atproto/tree/e92e9cd41679cba511740da797007b76903bc155/tools/jev).
+The original Effect and Martin Fowler questions come from K-Mistele/anti-slop at
+`82550e3682368fc31b4490c3891f6c6c8e07436c` under the included MIT license. VFS uses its existing TypeScript compiler API,
+excludes pinned preview and type fixtures, defers oversized files individually and adds questions and paired examples
+for rejected mutations and byte-path identity.
