@@ -5,7 +5,7 @@ import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem"
 import * as NodePath from "@effect/platform-node-shared/NodePath"
 import * as SqliteClient from "@effect/sql-sqlite-bun/SqliteClient"
 import { assert, describe, it } from "@effect/vitest"
-import { ByteSize, Effect, FileSystem, Layer, Path, Result, Stream } from "effect"
+import { ByteSize, Effect, FileSystem, Layer, Path, Redacted, Result, Schema, Stream } from "effect"
 import type * as Digest from "effect/crypto/Digest"
 import type * as SecureRandom from "effect/crypto/SecureRandom"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
@@ -190,6 +190,11 @@ it.layer(migrated)("SQLite checkpoints", (it) => {
         assert.strictEqual(error.code, "InvalidArgument")
         assert.strictEqual(error.operation, "CheckpointStore.make")
         assert.strictEqual(error.field, "limits")
+        assert(Redacted.isRedacted(error.cause))
+        assert.isTrue(Schema.isSchemaError(Redacted.value(error.cause)))
+        assert.notProperty(error.toJSON(), "cause")
+        const encoded = yield* Schema.encodeEffect(Vfs.VfsError)(error)
+        assert.strictEqual(encoded.cause, "<redacted>")
       }
     }))
 

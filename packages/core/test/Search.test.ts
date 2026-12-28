@@ -222,10 +222,10 @@ describe("snapshot filename search", () => {
         }
 
         for (const maxEntries of [-1, 0.5, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1]) {
-          assert.instanceOf(
-            yield* Effect.flip(Search.glob(snapshot, { ...all, limits: { maxEntries } })),
-            Search.QueryFailure
-          )
+          const error = yield* Effect.flip(Search.glob(snapshot, { ...all, limits: { maxEntries } }))
+          assert(Schema.is(Search.QueryFailure)(error))
+          assert.isTrue(Schema.isSchemaError(error.cause))
+          assert.notProperty(yield* Schema.encodeEffect(Search.QueryFailure)(error), "cause")
         }
       }))
 
@@ -843,10 +843,9 @@ describe("content search", () => {
             yield* Effect.flip(Search.files(snapshot, { ...query, root: "/missing", pattern: regex("[") })),
             Search.QueryFailure
           )
-          assert.instanceOf(
-            yield* Effect.flip(Search.lines(snapshot, { ...query, limits: { maxLineEvaluations: -1 } })),
-            Search.QueryFailure
-          )
+          const error = yield* Effect.flip(Search.lines(snapshot, { ...query, limits: { maxLineEvaluations: -1 } }))
+          assert(Schema.is(Search.QueryFailure)(error))
+          assert.isTrue(Schema.isSchemaError(error.cause))
           assert.instanceOf(
             yield* Effect.flip(Search.lines(snapshot, { ...query, limits: { maxPatternBytes: ByteSize.bytes(2) } })),
             Search.QueryFailure

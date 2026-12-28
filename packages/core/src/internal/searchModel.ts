@@ -280,9 +280,14 @@ export const makeMeter = (limits: Limits): Meter => ({
 })
 
 /** @internal */
+export const invalidQuery = (cause: Schema.SchemaError): QueryFailure =>
+  // Preserve the local validation error without adding the caller's input to the query failure schema.
+  Object.defineProperty(new QueryFailure({ field: "query", message: cause.message }), "cause", { value: cause })
+
+/** @internal */
 export const query = Effect.fnUntraced(function*(input: GlobQuery) {
   const decoded = yield* Schema.decodeEffect(GlobQuery, { onExcessProperty: "error" })(input).pipe(
-    Effect.mapError((error) => new QueryFailure({ field: "query", message: error.message }))
+    Effect.mapError(invalidQuery)
   )
 
   return { query: decoded, limits: { ...defaults, ...decoded.limits } }

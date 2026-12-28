@@ -6,7 +6,15 @@ import type { CountResult, LineResult } from "../Search.js"
 import type { Snapshot } from "../Snapshot.js"
 import * as Glob from "./glob.js"
 import * as Visitor from "./search.js"
-import { BudgetExceeded, ContentQuery, defaultLimits, makeMeter, Pattern, QueryFailure } from "./searchModel.js"
+import {
+  BudgetExceeded,
+  ContentQuery,
+  defaultLimits,
+  invalidQuery,
+  makeMeter,
+  Pattern,
+  QueryFailure
+} from "./searchModel.js"
 
 /** @internal */
 export interface ContentRows {
@@ -101,7 +109,7 @@ interface Cursor {
 /** @internal */
 export const evaluate = Effect.fnUntraced(function*<M extends Mode>(snapshot: Snapshot, input: ContentQuery, mode: M) {
   const query = yield* Schema.decodeEffect(ContentQuery, { onExcessProperty: "error" })(input).pipe(
-    Effect.mapError((error) => new QueryFailure({ field: "query", message: error.message }))
+    Effect.mapError(invalidQuery)
   )
 
   const limits = { ...defaultLimits, ...query.limits }

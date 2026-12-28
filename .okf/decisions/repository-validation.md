@@ -99,6 +99,10 @@ measurements warrant it. A rewrite must preserve sparse slots, callback order, c
 each callback. Use `Reflect.get` when the operation needs an explicit receiver, such as a proxy forwarding to an accessor.
 These transformations require code review and have no automatic fixes.
 
+Keep failures in the typed error channel in Effect generators. Reserve defects for invariant violations.
+When translating a failure into another error, preserve its cause locally. Keep the diagnostics out of worker
+messages and other serialized contracts that omit the original failure.
+
 Use `bun run lint:audit` to measure candidates across the included files. The coverage registry records full checks,
 area promotions and audit-only rules. Wrapped plugins also check changed lines outside promoted areas. Lint rejects explicit `any` throughout
 the lint scope. Non-null assertions are blocked in promoted areas. A bounded retry can be appropriate

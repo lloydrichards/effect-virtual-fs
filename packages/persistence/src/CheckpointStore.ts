@@ -5,7 +5,7 @@
  * @since 0.1.0
  */
 import { VfsError, VirtualFileSystem as Vfs } from "@effect-vfs/core"
-import { ByteSize, Context, Data, Effect, Layer, Schema } from "effect"
+import { ByteSize, Context, Data, Effect, Layer, Redacted, Schema } from "effect"
 import * as Migrator from "effect/sql/Migrator"
 import { SafeIntegers, SqlClient } from "effect/sql/SqlClient"
 
@@ -82,8 +82,13 @@ const asEntryPoint = (operation: "CheckpointStore.save" | "CheckpointStore.load"
 // static properties, which left these entry points off the API page entirely.
 const makeStore = Effect.fnUntraced(function*(limits: Vfs.DecodeLimits) {
   const ownedLimits = yield* Schema.decodeEffect(Vfs.DecodeLimits, { onExcessProperty: "error" })(limits).pipe(
-    Effect.mapError(() =>
-      VfsError.make({ code: "InvalidArgument", operation: "CheckpointStore.make", field: "limits" })
+    Effect.mapError((cause) =>
+      // VfsError's schema reads even non-enumerable causes, so redact the input there too.
+      Object.defineProperty(
+        VfsError.make({ code: "InvalidArgument", operation: "CheckpointStore.make", field: "limits" }),
+        "cause",
+        { value: Redacted.make(cause) }
+      )
     )
   )
 
