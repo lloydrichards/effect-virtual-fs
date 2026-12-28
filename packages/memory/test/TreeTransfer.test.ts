@@ -107,14 +107,13 @@ const withoutChangeTimes = (entries: ReadonlyArray<TreeTransfer.Entry>) =>
     return { ...entry, metadata }
   })
 
+const repeatedFiles: ReadonlyArray<TreeTransfer.Entry> = [
+  { kind: "file", path: "/duplicate", bytes: text.encode("first") },
+  { kind: "file", path: "/duplicate", bytes: text.encode("second") }
+]
+
 const repeatedPathStreams: ReadonlyArray<{ name: string; entries: ReadonlyArray<TreeTransfer.Entry> }> = [
-  {
-    name: "file",
-    entries: [
-      { kind: "file", path: "/duplicate", bytes: text.encode("first") },
-      { kind: "file", path: "/duplicate", bytes: text.encode("second") }
-    ]
-  },
+  { name: "file", entries: repeatedFiles },
   {
     name: "different entry kind",
     entries: [
@@ -913,7 +912,7 @@ const fileSystemSuite = (
           yield* fs.writeFileString(`${directory}/copy/duplicate`, "existing")
 
           yield* assertRepeatedPath(Stream.run(
-            repeatedPathStream(repeatedPathStreams[0]!.entries),
+            repeatedPathStream(repeatedFiles),
             TreeTransfer.toFileSystem(fs, `${directory}/copy`, { existing: "overwrite" })
           ))
           assert.strictEqual(yield* fs.readFileString(`${directory}/copy/duplicate`), "first")

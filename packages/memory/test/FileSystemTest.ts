@@ -167,7 +167,8 @@ export const suite = <E>(
             prefix: "effect-filesystem-relative-"
           })
 
-          const directoryName = directory.replaceAll("\\", "/").split("/").at(-1)!
+          const normalized = directory.replaceAll("\\", "/")
+          const directoryName = normalized.slice(normalized.lastIndexOf("/") + 1)
           const relativePath = `./${directoryName}/file.txt`
           const absolutePath = `${directory}/file.txt`
 
@@ -1662,7 +1663,9 @@ export const suite = <E>(
             const events = yield* Fiber.join(watched)
 
             assert.strictEqual(events.length, 1)
-            assert.isTrue(events[0]!.path.replaceAll("\\", "/").endsWith("created.txt"))
+            const [event] = events
+            assert.isDefined(event)
+            assert.isTrue(event.path.replaceAll("\\", "/").endsWith("created.txt"))
           }))
 
         it.effect("should stop delivering events when a watcher is interrupted", () =>
