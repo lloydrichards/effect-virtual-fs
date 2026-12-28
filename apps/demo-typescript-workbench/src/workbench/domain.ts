@@ -16,9 +16,14 @@ export const Command = Schema.Struct({
 
 export type Command = typeof Command.Type
 
-export class WorkbenchError
-  extends Schema.TaggedError<WorkbenchError>()("WorkbenchError", { message: Schema.String })
-{}
+export class WorkbenchError extends Schema.TaggedError<WorkbenchError>()("WorkbenchError", { message: Schema.String }) {
+  static fromCause(this: void, cause: unknown): WorkbenchError {
+    if (Schema.is(WorkbenchError)(cause)) return cause
+
+    // The diagnostic stays local. RPC and JSON carry only the tag and message.
+    return Object.defineProperty(new WorkbenchError({ message: String(cause) }), "cause", { value: cause })
+  }
+}
 
 export const Diagnostic = Schema.Struct({
   code: Schema.Int,

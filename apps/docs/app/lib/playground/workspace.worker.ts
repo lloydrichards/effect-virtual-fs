@@ -7,9 +7,6 @@ import { Mutation, type Role, WorkspaceError, WorkspaceRpc } from "./protocol"
 import { deleteCheckpoint, hasSavedCheckpoint, readCheckpoint, saveCheckpoint } from "./storage"
 import { openVolume, type Workspace } from "./volume"
 
-const failure = (error: unknown) =>
-  new WorkspaceError({ message: error instanceof Error ? error.message : String(error) })
-
 const handlers = WorkspaceRpc.toLayer(Effect.sync(() => {
   let volume: Workspace | undefined
 
@@ -23,12 +20,16 @@ const handlers = WorkspaceRpc.toLayer(Effect.sync(() => {
     open: Effect.fnUntraced(function*({ restore }) {
       const image = restore ? (yield* readCheckpoint).image : undefined
       volume = yield* openVolume(image)
-    }, Effect.mapError(failure)),
-    files: ({ role }) => caller(role).pipe(Effect.flatMap((access) => access.files()), Effect.mapError(failure)),
+    }, Effect.mapError(WorkspaceError.fromCause)),
+    files: ({ role }) =>
+      caller(role).pipe(Effect.flatMap((access) => access.files()), Effect.mapError(WorkspaceError.fromCause)),
     read: ({ role, path }) =>
-      caller(role).pipe(Effect.flatMap((access) => access.read(path)), Effect.mapError(failure)),
+      caller(role).pipe(Effect.flatMap((access) => access.read(path)), Effect.mapError(WorkspaceError.fromCause)),
     permissions: ({ role, path }) =>
-      caller(role).pipe(Effect.flatMap((access) => access.permissions(path)), Effect.mapError(failure)),
+      caller(role).pipe(
+        Effect.flatMap((access) => access.permissions(path)),
+        Effect.mapError(WorkspaceError.fromCause)
+      ),
     mutate: Effect.fnUntraced(function*(request) {
       const access = yield* caller(request.role)
       yield* Mutation.match(request, {
@@ -40,18 +41,21 @@ const handlers = WorkspaceRpc.toLayer(Effect.sync(() => {
         unlink: ({ path }) => access.unlink(path),
         create: ({ path }) => access.create(path)
       }).pipe(Effect.asVoid)
-    }, Effect.mapError(failure)),
-    build: ({ role }) => caller(role).pipe(Effect.flatMap(buildWorkspace), Effect.mapError(failure)),
+    }, Effect.mapError(WorkspaceError.fromCause)),
+    build: ({ role }) => caller(role).pipe(Effect.flatMap(buildWorkspace), Effect.mapError(WorkspaceError.fromCause)),
     saveCheckpoint: () =>
       workspace.pipe(
         Effect.flatMap((value) => value.snapshot()),
         Effect.flatMap(saveCheckpoint),
-        Effect.mapError(failure)
+        Effect.mapError(WorkspaceError.fromCause)
       ),
-    hasCheckpoint: () => hasSavedCheckpoint.pipe(Effect.mapError(failure)),
+    hasCheckpoint: () => hasSavedCheckpoint.pipe(Effect.mapError(WorkspaceError.fromCause)),
     inspectCheckpoint: () =>
-      readCheckpoint.pipe(Effect.map(({ savedAt, size }) => ({ savedAt, size })), Effect.mapError(failure)),
-    deleteCheckpoint: () => deleteCheckpoint.pipe(Effect.mapError(failure))
+      readCheckpoint.pipe(
+        Effect.map(({ savedAt, size }) => ({ savedAt, size })),
+        Effect.mapError(WorkspaceError.fromCause)
+      ),
+    deleteCheckpoint: () => deleteCheckpoint.pipe(Effect.mapError(WorkspaceError.fromCause))
   })
 }))
 

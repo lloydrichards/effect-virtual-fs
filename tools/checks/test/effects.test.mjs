@@ -7,7 +7,13 @@ import compiler from "../../../packages/config-typescript/base.json" with { type
 import { root } from "../repository.mjs"
 
 const runDiagnostics = async (args, directory) => {
-  const child = Bun.spawn(args, { cwd: directory, stdout: "pipe", stderr: "pipe" })
+  // The temporary project has no Git history. Check every fixture line regardless of the PR base.
+  const child = Bun.spawn(args, {
+    cwd: directory,
+    env: { ...process.env, ANTI_SLOP_MODE: "all" },
+    stdout: "pipe",
+    stderr: "pipe"
+  })
 
   const [stdout, stderr, status] = await Promise.all([
     new Response(child.stdout).text(),
