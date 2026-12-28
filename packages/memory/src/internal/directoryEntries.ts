@@ -38,7 +38,10 @@ export const makeDirectoryEntries = (caller: FileSystemOperations) => {
           const metadata = yield* batch(group.map((entry) => entry.reference))
 
           for (const [index, name] of names.success.entries()) {
-            entries.push({ name, type: FILE_INFO_TYPE[metadata[index]!.kind] })
+            const stat = metadata[index]
+
+            if (stat === undefined) return yield* Effect.die(new Error("Missing directory entry metadata"))
+            entries.push({ name, type: FILE_INFO_TYPE[stat.kind] })
           }
         }
       }

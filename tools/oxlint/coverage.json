@@ -16,6 +16,8 @@
     "demo-r2-nfs",
     "demo-typescript-workbench-tools",
     "effect-preview-tools",
+    "memory",
+    "memory-test",
     "memory-tools",
     "nfs-bench",
     "nfs-preview",

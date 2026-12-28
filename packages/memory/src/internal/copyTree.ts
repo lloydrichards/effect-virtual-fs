@@ -142,8 +142,7 @@ export const copyTree = Effect.fnUntraced(function*(
       yield* caller.remove(target, { expected: current.success })
     })
 
-    while (pending.length > 0) {
-      const next = pending.pop()!
+    for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
       entries++
 
       if (entries > (limits.maxEntries ?? Number.MAX_SAFE_INTEGER) || exceeds(next.pathBytes, limits.maxPathBytes)) {
@@ -159,8 +158,9 @@ export const copyTree = Effect.fnUntraced(function*(
       const root = written.base === undefined
 
       if (metadata.kind === "directory") {
+        // Push in descending byte order so the stack visits the smallest name first.
         const children = [...(yield* caller.readDirectory(sourceTarget)).value]
-          .sort((left, right) => BytePath.byteOrder(left.name, right.name))
+          .sort((left, right) => BytePath.byteOrder(right.name, left.name))
 
         if (entries + pending.length + children.length > (limits.maxEntries ?? Number.MAX_SAFE_INTEGER)) {
           return yield* noSpace()
@@ -189,8 +189,7 @@ export const copyTree = Effect.fnUntraced(function*(
 
         const sourceBytes = yield* BytePath.toBytes(yield* BytePath.fromInput(next.source))
 
-        for (let index = children.length - 1; index >= 0; index--) {
-          const child = children[index]!
+        for (const child of children) {
           const separator = sourceBytes.at(-1) === 0x2f ? 0 : 1
           const childSource = new Uint8Array(sourceBytes.length + separator + child.name.length)
           childSource.set(sourceBytes)
