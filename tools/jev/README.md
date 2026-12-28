@@ -29,3 +29,28 @@ unpriced requests. Usage estimates use the rates recorded in Usage.ts and can di
 The CLI exits nonzero on incomplete reviews, calibration mismatches and selected Effect findings.
 Calibration and benchmark modes send synthetic examples only. Batch 9 checks rejected mutations and byte-path
 identity. The paired labels stay local. Human review of actual findings and missed issues informs prompt changes.
+
+## Optional PR advisory
+
+The [workflow](../../.github/workflows/jev.yml) runs trusted tooling from the default branch and reads same-repository
+PR blobs as data. It verifies the current head, base and preview before sending. Keep JEV out of required checks.
+A clean complete review is green. Findings, empty selections and incomplete coverage are neutral. Check the completed
+file count. For incomplete reviews the summary lists up to ten paths per category for oversized files, unsent
+requests, failed requests and partially answered files. Retargeting or rewriting the base can mark a prior review outdated.
+
+For a manual review, preview the exact commits with the default branch's reviewer. Supply the PR number, full
+base and head SHAs and the JSON manifest to the workflow dispatch. Dispatching approves the paid review and publication.
+
+```sh
+bun run lint:jev --base "$base" --head "$head" --json
+```
+
+The workflow requires an Actions secret named `OPENAI_API_KEY` for live reviews. Automatic paid reviews are disabled
+by default. Setting repository variable `JEV_AUTOMATIC` to `true` opts into paid reviews on eligible PR updates,
+including drafts. Forks and Dependabot updates are skipped. A CI rerun does not trigger a new automatic review.
+Automatic runs reuse complete matching scores for the PR and send up to six batches of ten files, two requests at
+a time. They stop before the next batch when usage is missing or estimated charges reach $0.25. The last batch can
+exceed that threshold. The cache holds scores and matching metadata. The summary and inline suggestions are public
+to readers of the PR.
+
+The workflow was adapted from [effect-atproto e92e9cd4](https://github.com/lloydrichards/effect-atproto/blob/e92e9cd41679cba511740da797007b76903bc155/.github/workflows/jev.yml).

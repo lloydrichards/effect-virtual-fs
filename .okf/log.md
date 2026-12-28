@@ -2,6 +2,8 @@
 
 ## 2026-12-28
 
+- Separate [offline JEV qualification](workflows/evidence-and-validation.md) from optional paid PR review.
+
 - Document [progressive lint enforcement](workflows/evidence-and-validation.md) by workspace and area. Protect [validation policy](decisions/repository-validation.md) against regressions across stacked PRs.
 
 ## 2026-12-27

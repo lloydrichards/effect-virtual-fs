@@ -577,7 +577,7 @@ it("reports the unreviewed tail when a batch cannot be priced", () =>
       }
 
       const audit = yield* reviewAll(
-        [unavailable, ...Arr.replicate(input, 11)],
+        [unavailable, ...Arr.replicate(input, 9), { ...input, path: "later.ts" }, { ...input, path: "last.ts" }],
         true
       )
 
@@ -585,6 +585,8 @@ it("reports the unreviewed tail when a batch cannot be priced", () =>
         batches: 1,
         eligible: 12,
         deferred: 2,
+        failedPaths: [unavailable.path],
+        unsentPaths: ["later.ts", "last.ts"],
         incomplete: 3,
         unpriced: 1
       })
@@ -599,6 +601,8 @@ it("stops at sixty automatic requests without treating skipped files as clean", 
       expect(audit).toMatchObject({
         batches: 6,
         eligible: 61,
+        unsentPaths: [path],
+        failedPaths: [],
         deferred: 1,
         incomplete: 1
       })
@@ -613,6 +617,7 @@ it("stops at exactly 25 cents after fifty half-cent requests", () =>
       expect(audit).toMatchObject({
         batches: 5,
         estimatedUsd: 0.25,
+        unsentPaths: Arr.replicate(path, 10),
         deferred: 10,
         incomplete: 10
       })
@@ -765,7 +770,13 @@ it("defers oversized inputs without losing eligible files", () =>
   Effect.runPromise(
     reviewAll([{ ...input, path: "large.ts", text: "a".repeat(64001) }, input], true).pipe(
       Effect.map((audit) => {
-        expect(audit).toMatchObject({ eligible: 2, deferred: 1, oversizedPaths: ["large.ts"], batches: 1 })
+        expect(audit).toMatchObject({
+          eligible: 2,
+          deferred: 1,
+          oversizedPaths: ["large.ts"],
+          unsentPaths: [],
+          batches: 1
+        })
         expect(audit.reports.map((r) => r.path)).toEqual([path])
       }),
       Effect.provide(provider([]))
