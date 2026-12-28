@@ -35,6 +35,8 @@ export default defineConfig({
     "reportUnusedDisableDirectives": "error"
   },
   "jsPlugins": [
+    { "name": "landmines", "specifier": "./tools/oxlint/anti-slop/vendor/landmines/index.ts" },
+    { "name": "ai-guard", "specifier": "./tools/oxlint/anti-slop/vendor/ai-guard/index.ts" },
     { "name": "effect", "specifier": "./tools/oxlint/anti-slop/vendor/effect-oxlint/index.ts" },
     {
       "name": "anti-slop",

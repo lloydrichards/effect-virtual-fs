@@ -54,9 +54,11 @@ let fixtures = 0
 
 try {
   const configPath = path.join(directory, "oxlint.json")
-  const filePath = path.join(directory, "case.ts")
+  await mkdir(path.join(directory, "src"))
 
-  for (const [rule, cases] of Object.entries(ruleCases)) {
+  for (const [rule, { filename = "case.ts", ...cases }] of Object.entries(ruleCases)) {
+    const filePath = path.join(directory, filename)
+
     const config = {
       jsPlugins: policy.jsPlugins.filter((plugin) => rule.startsWith(plugin.name + "/")).map((plugin) => ({
         ...plugin,

@@ -1,5 +1,6 @@
 import { eslintCompatPlugin } from "@oxlint/plugins"
 import { withModes } from "../modes/wrap.ts"
+import { noTestCodeInSrcRule } from "./rules/no-test-code-in-src.ts"
 
 import { noManualEffectErrorTagRule } from "./rules/no-manual-effect-error-tag.ts"
 import { noManualTagComparisonRule } from "./rules/no-manual-tag-comparison.ts"
@@ -17,6 +18,7 @@ import { throwInEffectGenRule } from "./rules/throw-in-effect-gen.ts"
 const antiSlopEffectPlugin = eslintCompatPlugin({
   meta: { name: "anti-slop-effect" },
   rules: {
+    "no-test-code-in-src": noTestCodeInSrcRule,
     "no-detached-fiber": noDetachedFiber,
     "no-unbounded-buffer": noUnboundedBuffer,
     "no-redacted-telemetry": noRedactedTelemetry,

@@ -66,3 +66,17 @@ The selected runtime, stream and recovery checks in `vendor/effect-oxlint` origi
 [Effect Oxlint 0.32.4](https://github.com/cevr/effect-oxlint/tree/c3326134ce0151d845ea103aeac08c1461355939/src).
 The MIT license and notices are included. We removed an unused runtime helper. Both concurrency checks use the shared
 fixed-collection analysis. The retry filter and cause checks remain inventory suggestions.
+
+## Generated code and test checks
+
+Selected rules and helpers come from the same effect-atproto revision. The original sources are
+[AI Guard 1.4.8](https://github.com/ai-guard-dev/eslint-plugin-ai-guard/tree/02e34888fe5385c1fd28480cdea4916a27a09bdd/src)
+and [Landmines 0.1.0](https://github.com/interfere-inc/landmines/tree/92084b12872103b0f9245c0325ab571df00a574b/packages/landmines/src).
+Each vendor directory includes its MIT license. The test-code-in-source check comes from the K-Mistele revision above.
+
+The assertion matcher recognizes Effect test methods, @effect/vitest imports and returned or awaited Vitest browser commands.
+Success of a yielded operation can be the observable assertion, so assertionless tests remain review candidates.
+The retry check runs independently of timeout review. Timed polling and slow integration probes need individual review.
+The assertion audit skips discarded lazy Effect constructors. Constant folding treats throwing arithmetic as unknown.
+The retry rule resolves imports of `flakyTest` from `@effect/vitest`, including aliases.
+The local versions use checked indexed access and omit unused vendor types and unrelated rules.
