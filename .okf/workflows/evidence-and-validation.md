@@ -42,7 +42,7 @@ sources:
   - id: sqlite-vm-gate
     resource: ../../packages/persistence/scripts/utm-vm-crash-gate.sh
     title: Local UTM guest OS hard-stop gate
-generated: { by: codex/okf, at: "2026-12-28T01:32:00+01:00" }
+generated: { by: codex/okf, at: "2026-12-28T01:36:00+01:00" }
 ---
 
 # Evidence and validation
@@ -56,15 +56,15 @@ For a behavior change, identify the requirement or accepted decision, add a focu
 The [repository validation policy](../decisions/repository-validation.md "constrains") owns the rules and exclusions.
 Keep orchestration in one place and tests with the behavior they protect.
 
-| Lifecycle             | Entry point                             | Responsibility                                                                                                       |
-| --------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Install               | `prepare` and `postprepare`             | Patch the pinned Effect compiler integrations and install Husky hooks.                                               |
-| Before commit         | `lint-staged`                           | Format staged source files. Do not build, execute suites or run type-aware lint against possibly stale declarations. |
-| Before push           | `bun run check`                         | Check formatting, workspace/export inventory, dependency direction and runtime cycles without modifying files.       |
-| Local full validation | `bun run validate`                      | Run the same ordered sequence as the main CI job.                                                                    |
-| Pull request CI       | Frozen install, then `bun run validate` | Validate the published commit tree with the pinned toolchain. Hooks provide feedback; CI is authoritative.           |
-| Runtime qualification | Dedicated CI jobs                       | Exercise native Node, host filesystem, protocol and persistence contracts under their required environments.         |
-| Release               | Changesets workflow                     | Version and publish built packages after review and validation.                                                      |
+| Lifecycle             | Entry point                                                | Responsibility                                                                                                       |
+| --------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Install               | `prepare` and `postprepare`                                | Patch the pinned Effect compiler integrations and install Husky hooks.                                               |
+| Before commit         | `lint-staged`                                              | Format staged source files. Do not build, execute suites or run type-aware lint against possibly stale declarations. |
+| Before push           | `bun run check`                                            | Check formatting, workspace/export inventory, dependency direction and runtime cycles without modifying files.       |
+| Local full validation | `bun run validate`                                         | Run the same ordered sequence as the main CI job.                                                                    |
+| Pull request CI       | Frozen install, policy comparison, then `bun run validate` | Validate the published commit tree with the pinned toolchain. Hooks provide feedback; CI is authoritative.           |
+| Runtime qualification | Dedicated CI jobs                                          | Exercise native Node, host filesystem, protocol and persistence contracts under their required environments.         |
+| Release               | Changesets workflow                                        | Version and publish built packages after review and validation.                                                      |
 
 ```mermaid
 flowchart TD
@@ -105,6 +105,10 @@ operator tooling, not another validation entrypoint. Do not retain inline self-t
 fixture directory when an existing consumer or contract suite owns that behavior.
 
 ## Increase lint coverage
+
+The fast gate includes `bun run lint:integrity`. Locally it compares working changes with HEAD. Set
+`ANTI_SLOP_BASE` to the parent revision to include committed changes. CI fetches history and supplies the PR base
+SHA. It also runs the comparison independently of the package scripts. A missing comparison revision fails integrity.
 
 After building, use `bun run lint:audit --json` to inspect full-file counts and locations for registered rules.
 `bun run lint:ratchet --rule typescript/no-explicit-any --area nfs` lists one scope. The audit includes tracked

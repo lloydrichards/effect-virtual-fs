@@ -2,7 +2,7 @@
 
 ## 2026-12-28
 
-- Document [progressive lint enforcement](workflows/evidence-and-validation.md) by workspace and area.
+- Document [progressive lint enforcement](workflows/evidence-and-validation.md) by workspace and area. Protect [validation policy](decisions/repository-validation.md) against regressions across stacked PRs.
 
 ## 2026-12-27
 

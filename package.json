@@ -17,6 +17,7 @@
     "format": "dprint fmt",
     "format:check": "dprint check",
     "lint": "oxlint --type-aware --disable-nested-config",
+    "lint:integrity": "bun tools/checks/lint-integrity.mjs",
     "lint:audit": "bun tools/checks/lint-audit.mjs",
     "lint:ratchet": "bun tools/checks/lint-audit.mjs --list",
     "lint:audit-boundaries": "oxlint --config tools/oxlint/boundary-audit.config.ts --disable-nested-config",
@@ -34,7 +35,7 @@
     "version-packages": "changeset version",
     "test:node": "bun run --cwd packages/node test && bun run --cwd packages/node test:consumer",
     "test:tooling": "bun tools/oxlint/test/run.mjs && bun test tools/checks/test tools/oxlint/test && bun run --cwd apps/docs test",
-    "check": "bun run format:check && bun tools/checks/repository.mjs && bun tools/checks/boundaries.mjs"
+    "check": "bun run format:check && bun tools/checks/repository.mjs && bun tools/checks/boundaries.mjs && bun run lint:integrity"
   },
   "devDependencies": {
     "@changesets/changelog-github": "^2.0.1",
