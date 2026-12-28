@@ -33,8 +33,9 @@ export function App() {
   const dirty = sourcePaths.some((path) => drafts[path] !== undefined)
   const current = !dirty && state?.build?.status === "success" && state.build.revision === state.revision
   const file = state?.files.find((item) => item.path === selected)
-  const isSource = sourcePaths.some((path) => path === selected)
-  const draft = isSource ? drafts[sourcePaths.find((path) => path === selected)!] : undefined
+  const source = sourcePaths.find((path) => path === selected)
+  const isSource = source !== undefined
+  const draft = isSource ? drafts[source] : undefined
   const content = draft ?? file?.text ?? "// Compile the project to generate this file.\n"
   const diagnostics = state?.build?.diagnostics ?? []
   const stale = dirty || (state?.build && state.build.revision !== state.revision)
@@ -44,8 +45,6 @@ export function App() {
   }, [state?.build])
 
   const editing = (text: string) => {
-    const source = sourcePaths.find((path) => path === selected)
-
     if (!source || busy) return
     const next: Partial<Record<typeof SourcePath.Type, string>> = { ...drafts }
 

@@ -22,12 +22,12 @@ export const makeCoordinator = Effect.fnUntraced(function*(runTimeout = 3000) {
   let saved: Uint8Array | undefined
   let saves = 0
   let state: View
-  let handle: Effect.Success<typeof spawn> | undefined
+  let closeWorker = Effect.void
 
   yield* Effect.addFinalizer(() =>
     Effect.gen(function*() {
       closing = true
-      yield* (handle?.close ?? Effect.void).pipe(
+      yield* closeWorker.pipe(
         Effect.ensuring(Scope.close(commands, Exit.void)),
         Effect.ensuring(Scope.close(owner, Exit.void))
       )
@@ -36,11 +36,12 @@ export const makeCoordinator = Effect.fnUntraced(function*(runTimeout = 3000) {
 
   const spawn = Effect.gen(function*() {
     const scope = yield* Scope.fork(owner)
-    let native: Worker | undefined
+    let terminate = Effect.void
 
     const protocol = RpcClient.layerProtocolWorker({ size: 1, concurrency: 1 }).pipe(
       Layer.provide(NodeWorker.layer(() => {
-        native = new Worker(new URL("./worker.ts", import.meta.url), { stdout: true, stderr: true })
+        const native = new Worker(new URL("./worker.ts", import.meta.url), { stdout: true, stderr: true })
+        terminate = Effect.asVoid(Effect.promise(() => native.terminate()))
         // Program console is captured inside the worker; drain direct native writes separately from RPC messages.
         native.stdout?.on("data", () => {})
         native.stderr?.on("data", () => {})
@@ -58,18 +59,19 @@ export const makeCoordinator = Effect.fnUntraced(function*(runTimeout = 3000) {
       )
 
       // Terminate before protocol teardown: synchronous user code cannot acknowledge graceful shutdown.
-      yield* Scope.addFinalizer(scope, Effect.promise(() => native!.terminate()))
+      yield* Scope.addFinalizer(scope, Effect.suspend(() => terminate))
+      closeWorker = Scope.close(scope, Exit.void)
 
-      return { rpc, close: Scope.close(scope, Exit.void) }
+      return rpc
     }).pipe(Effect.onError(() => Scope.close(scope, Exit.void)))
   })
 
-  handle = yield* spawn
+  let rpc = yield* spawn
 
   const boot = (snapshot?: Uint8Array) => {
     const input: InternalCommand = { action: "boot", generation, revision: 0, edits: [], role: "compiler" }
 
-    return handle!.rpc.execute(snapshot ? { ...input, snapshot } : input)
+    return rpc.execute(snapshot ? { ...input, snapshot } : input)
   }
 
   const initial = yield* boot()
@@ -83,8 +85,8 @@ export const makeCoordinator = Effect.fnUntraced(function*(runTimeout = 3000) {
       }
 
       generation++
-      yield* handle!.close
-      handle = yield* spawn
+      yield* closeWorker
+      rpc = yield* spawn
       const restored = yield* boot(reset ? undefined : saved)
       state = { ...restored.view, checkpoint: reset ? 0 : saves, notice }
 
@@ -127,12 +129,12 @@ export const makeCoordinator = Effect.fnUntraced(function*(runTimeout = 3000) {
         requested === "run" &&
         (input.edits.length > 0 || state.build?.status !== "success" || state.build.revision !== state.revision)
       ) return yield* new WorkbenchError({ message: "Compile your current source before running." })
-      const active = handle!
+      const active = rpc
       const expectedGeneration = generation
 
       const performRun = Effect.gen(function*() {
         const result = yield* Effect.exit(
-          active.rpc.execute({
+          active.execute({
             action: "run",
             generation: state.generation,
             revision: state.revision,
@@ -160,7 +162,7 @@ export const makeCoordinator = Effect.fnUntraced(function*(runTimeout = 3000) {
 
       if (requested === "run") return yield* performRun
 
-      const reply = yield* active.rpc.execute({
+      const reply = yield* active.execute({
         ...input,
         action: requested === "compileRun" ? "compile" : requested
       })

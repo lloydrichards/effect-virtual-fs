@@ -7,6 +7,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { makeCoordinator } from "../src/workbench/coordinator.ts"
 import type { Command, View } from "../src/workbench/domain.ts"
+import { fileText } from "./fileText.ts"
 
 const request = (state: View, action: Command["action"], edits: Command["edits"] = []): Command => ({
   action,
@@ -110,8 +111,8 @@ void test(
 
       assert.match(edited.output.map((item) => item.text).join(""), /LATER INDEX/)
       const restored = yield* coordinator.command(request(edited, "restore"))
-      assert.match(restored.files.find((file) => file.path === "/src/index.ts")!.text, /SAVED INDEX/)
-      assert.match(restored.files.find((file) => file.path === "/src/format.ts")!.text, /SAVED HELPER/)
+      assert.match(fileText(restored, "/src/index.ts"), /SAVED INDEX/)
+      assert.match(fileText(restored, "/src/format.ts"), /SAVED HELPER/)
       assert.equal(restored.build, null)
       assert.deepEqual(restored.changes, [])
       assert.ok(Exit.isFailure(yield* Effect.exit(coordinator.command(request(edited, "run")))))
@@ -121,7 +122,7 @@ void test(
       assert.equal(restoredAgain.checkpoint, 1)
       assert.deepEqual(restoredAgain.files, restored.files)
       const reset = yield* coordinator.command(request(restoredAgain, "reset"))
-      assert.match(reset.files.find((file) => file.path === "/src/index.ts")!.text, /summarize/)
+      assert.match(fileText(reset, "/src/index.ts"), /summarize/)
       assert.equal(reset.checkpoint, 0)
     })))
   }
