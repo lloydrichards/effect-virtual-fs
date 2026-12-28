@@ -28,7 +28,7 @@ sources:
   - resource: ../../tools/oxlint/coverage.json
     title: Audit candidates and blocking areas by rule
   - resource: ../../tools/oxlint/boundary-audit.config.ts
-    title: Opt-in boundary lint audit
+    title: Focused boundary lint checks
   - resource: ../../tools/oxlint/test/run.mjs
     title: Isolated custom lint fixtures
   - resource: ../../tools/oxlint/test/performance-semantics.test.mjs
@@ -78,10 +78,9 @@ An explicit internal alias annotation can express intentional identity ownership
 whether published types resolve. Do not reject all internal type names by string matching.
 
 Prefer `unknown` for raw input. Schema decoders and type predicates may accept it directly. A use of a type predicate
-can narrow the caller's value, and inline and named object contracts can express the same type. The blocking
-`no-widen-then-assert` rule detects a local known value that is widened and later reasserted. Run
-`bun run lint:audit-boundaries -- <path>` to review broad annotations and functions that return raw input unchanged.
-The audit reports findings as errors and runs on demand.
+can narrow the caller's value, and inline and named object contracts can express the same type. Lint rejects widening a known
+value to a broad type, reasserting a widened local and returning an explicitly `unknown` parameter unchanged.
+Use `bun run lint:audit-boundaries -- <path>` to run the widening and pass-through checks in isolation.
 
 Require descriptions, stable-semver `@since` values and nonempty categories on public declarations. Members inherit metadata
 from their owning declarations; re-exports require an inventoried public defining module. Validate supplied stability tags, but do
@@ -102,7 +101,8 @@ These transformations require code review and have no automatic fixes.
 
 Use `bun run lint:audit` to measure candidates across the included files. The coverage registry records full checks,
 area promotions and audit-only rules. Wrapped plugins also check changed lines outside promoted areas. Native rules
-such as explicit `any` and non-null assertions apply only to their promoted areas. Keep assertionless tests, sleeps and
+such as explicit `any` and non-null assertions apply only to their promoted areas. A bounded retry can be appropriate
+when every failure is transient, so review missing retry filters in the audit. Keep assertionless tests, sleeps and
 timeouts under review because Effect failures and runtime readiness probes can be meaningful test outcomes.
 
 Enabled Oxlint rules report errors. Root Oxlint rejects unused disable directives. Keep suppressions scoped to the rules
