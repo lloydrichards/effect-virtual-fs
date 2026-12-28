@@ -100,8 +100,8 @@ each callback. Use `Reflect.get` when the operation needs an explicit receiver, 
 These transformations require code review and have no automatic fixes.
 
 Use `bun run lint:audit` to measure candidates across the included files. The coverage registry records full checks,
-area promotions and audit-only rules. Wrapped plugins also check changed lines outside promoted areas. Native rules
-such as explicit `any` and non-null assertions apply only to their promoted areas. A bounded retry can be appropriate
+area promotions and audit-only rules. Wrapped plugins also check changed lines outside promoted areas. Lint rejects explicit `any` throughout
+the lint scope. Non-null assertions are blocked in promoted areas. A bounded retry can be appropriate
 when every failure is transient, so review missing retry filters in the audit. Keep assertionless tests, sleeps and
 timeouts under review because Effect failures and runtime readiness probes can be meaningful test outcomes.
 
