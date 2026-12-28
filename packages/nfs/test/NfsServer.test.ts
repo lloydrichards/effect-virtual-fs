@@ -1196,7 +1196,7 @@ it.layer(NodeCrypto.layer)("NfsServer", (it) => {
         assert.strictEqual(response.length, 1)
         const tcpPeer = observed?.peer
 
-        if (tcpPeer?.transport !== "tcp") throw new Error("expected TCP peer")
+        assert.ok(tcpPeer?.transport === "tcp", "expected TCP peer")
         assert.ok(tcpPeer.port > 0)
         assert.deepStrictEqual(observed, {
           credential: { flavor: "none" },
@@ -5280,7 +5280,7 @@ const decodeCompound = Effect.fnUntraced(function*(bytes: Uint8Array) {
     // SAFETY: The own-property check proves that a known operation code indexes this table.
     const body = Object.hasOwn(bodyReaders, code) ? bodyReaders[code as keyof typeof bodyReaders] : undefined
 
-    if (body === undefined) throw new Error(`No body reader for operation ${code}`)
+    assert.isDefined(body, `No body reader for operation ${code}`)
     operations.push({ code, status: operationStatus, value: yield* body(reader) })
   }
 

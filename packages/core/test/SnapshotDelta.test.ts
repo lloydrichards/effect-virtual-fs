@@ -2484,7 +2484,7 @@ it.layer(BunCrypto.layer)("overlay capture merges", (it) => {
   const renameConflict = (result: Vfs.OverlayMergeResult) => {
     const conflict = result.conflicts[0]
 
-    if (conflict?.kind !== "rename") throw new Error("Expected a rename conflict")
+    assert.ok(conflict?.kind === "rename", "Expected a rename conflict")
 
     return conflict
   }
@@ -2722,7 +2722,7 @@ it.layer(BunCrypto.layer)("overlay capture merges", (it) => {
       assert.lengthOf(result.conflicts, 1)
       const conflict = result.conflicts[0]
 
-      if (conflict?.kind !== "path") throw new Error("Expected an ordinary path conflict")
+      assert.ok(conflict?.kind === "path", "Expected an ordinary path conflict")
 
       assert.strictEqual(conflict.details[0]?.reason, "ChangedRemoved")
       const fs = yield* apply(base, result.delta)
@@ -2743,7 +2743,7 @@ it.layer(BunCrypto.layer)("overlay capture merges", (it) => {
       const rename = renameConflict(pending)
       const ordinary = pending.conflicts.find((conflict) => conflict.kind === "path")
 
-      if (ordinary === undefined) throw new Error("Expected an ordinary path conflict")
+      assert.isDefined(ordinary, "Expected an ordinary path conflict")
 
       const first = { key: rename.key, take: "ours" } as const
       const partial = yield* Vfs.mergeOverlayCaptures(base, oursCapture, theirsCapture, { resolutions: [first] })

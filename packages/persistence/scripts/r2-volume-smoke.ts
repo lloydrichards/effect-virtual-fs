@@ -6,6 +6,7 @@ import { ByteSize, Effect, Layer } from "effect"
 import { spawn } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import * as R2LiveImageStore from "../src/R2LiveImageStore.js"
+import { R2SmokeError } from "./r2-smoke-error.js"
 
 const required = (name: string) => {
   const value = process.env[name]
@@ -64,7 +65,7 @@ const runChild = async (mode: string, key: string) => {
         })
       } else if (mode === "update") {
         if (text(yield* caller.readFile("/docs/hello.txt")) !== "first process") {
-          throw new Error("second process could not read the first process image")
+          return yield* new R2SmokeError({ message: "second process could not read the first process image" })
         }
 
         yield* caller.writeFile("/docs/hello.txt", bytes("second process"), {
@@ -73,10 +74,10 @@ const runChild = async (mode: string, key: string) => {
         })
       } else if (mode === "verify") {
         if (text(yield* caller.readFile("/docs/hello.txt")) !== "second process") {
-          throw new Error("third process could not read the committed update")
+          return yield* new R2SmokeError({ message: "third process could not read the committed update" })
         }
       } else {
-        throw new Error(`unknown child mode: ${mode}`)
+        return yield* new R2SmokeError({ message: `unknown child mode: ${mode}` })
       }
 
       console.log(`${mode}: live volume contents verified`)
