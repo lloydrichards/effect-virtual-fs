@@ -32,5 +32,15 @@
     "node",
     "persistence"
   ],
-  "anti-slop-effect/require-cause-when-narrowing": "audit"
+  "anti-slop-effect/require-cause-when-narrowing": "audit",
+  "anti-slop-effect/no-test-code-in-src": "all",
+  "ai-guard/no-placeholder-implementation": "all",
+  "ai-guard/no-test-env-branch": "all",
+  "ai-guard/no-silent-fallback": "all",
+  "ai-guard/no-tautological-assertion": "all",
+  "ai-guard/no-assertionless-test": "audit",
+  "landmines/no-flake-masking": "all",
+  "landmines/no-fixed-sleep": "audit",
+  "landmines/no-unsignaled-poll": "all",
+  "landmines/review-timeout": "audit"
 }

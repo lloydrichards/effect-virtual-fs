@@ -1,5 +1,131 @@
 /** Each case runs with only its owning rule enabled, so unrelated diagnostics cannot hide a false positive. */
 export const ruleCases = {
+  "anti-slop-effect/no-test-code-in-src": {
+    filename: "src/case.ts",
+    "valid": [
+      "export const layer = setup()"
+    ],
+    "invalid": [
+      "export const layerFake = 1"
+    ]
+  },
+  "ai-guard/no-placeholder-implementation": {
+    "valid": [
+      "function load(){throw new Error(\"Invalid account ID\")}"
+    ],
+    "invalid": [
+      "function load(){throw new Error(\"Not implemented\")}"
+    ]
+  },
+  "ai-guard/no-test-env-branch": {
+    "valid": [
+      "function load(){if(process.env.NODE_ENV === \"test\")log();return fetch(url)}"
+    ],
+    "invalid": [
+      "const isTest = process.env.NODE_ENV === \"test\"; function load(){if(isTest)return {ok:true};return fetch(url)}"
+    ]
+  },
+  "ai-guard/no-silent-fallback": {
+    "valid": [
+      "async function load(){try{return await fetch(url)}catch(error){throw error}}"
+    ],
+    "invalid": [
+      "async function load(){try{return await fetch(url)}catch{return []}}"
+    ]
+  },
+  "ai-guard/no-tautological-assertion": {
+    filename: "case.test.ts",
+    "valid": [
+      "import { expect } from \"vitest\"; expect(() => expect(1n / 0n).toBe(0n)).toThrow(RangeError)",
+      "expect(() => expect(1n + 1).toBe(2)).toThrow(TypeError)",
+      "expect(() => expect(+1n).toBe(1)).toThrow(TypeError)",
+      "import {it,expect} from \"vitest\"; it(\"loads\",()=>expect(load()).toEqual(x))"
+    ],
+    "invalid": [
+      "import { expect } from \"vitest\"; expect(() => expect(1n / 0n).toBe(0n)).toThrow(RangeError); expect(2 + 3).toBe(5)",
+      "import {it,expect} from \"vitest\"; it(\"loads\",()=>expect(x).toEqual(x))"
+    ]
+  },
+  "ai-guard/no-assertionless-test": {
+    filename: "case.test.ts",
+    "valid": [
+      "import { Effect as E } from \"effect\"; import { it, expect } from \"@effect/vitest\"; it.effect(\"runs\", () => E.gen(function* () { yield* E.sync(() => expect(run()).toBe(1)) }))",
+      "import { Effect as E } from \"effect\"; import { it, expect } from \"@effect/vitest\"; it.effect(\"runs\", () => { return E.sync(() => expect(run()).toBe(1)) })",
+      "import { Effect as E } from \"effect\"; import { it, expect } from \"@effect/vitest\"; it(\"runs\", () => { E.runSync(E.sync(() => expect(run()).toBe(1))) })",
+      "import { Effect as E } from \"effect\"; import { it, expect } from \"@effect/vitest\"; it(\"runs\", () => { E.sync(() => expect(run()).toBe(1)).pipe(E.runSync) })",
+      "function run(Effect) { it(\"reads\", () => { Effect.sync(() => expect(read()).toBe(1)) }) }",
+      "it.prop(\"roundtrip\", [arb], ([n]) => decode(encode(n)) === n)",
+      "it.effect.prop(\"roundtrip\", [arb], ([n]) => Effect.succeed(roundtrip(n) === n))",
+      "it.effect.prop(\"reads\", [arb], ([n]) => Effect.gen(function* () { return (yield* read(n)) === n }))",
+      "import {it, assert as check} from \"@effect/vitest\"; it.effect(\"loads\",()=> Effect.sync(()=>check.strictEqual(load(),1)))",
+      "import {it} from \"node:test\"; import {strictEqual} from \"node:assert\"; function check(){strictEqual(load(), 1)}; it(\"loads\",()=> check())",
+      "import {test} from \"vitest\"; import {commands} from \"vitest/browser\"; test(\"runs\",()=>commands.playgroundRecovery(url))"
+    ],
+    "invalid": [
+      "it.effect(\"runs\", () => Effect.gen(function* () { Effect.sync(() => expect(run()).toBe(1)) }))",
+      "import { Effect as E } from \"effect\"; import { it, expect } from \"@effect/vitest\"; it.effect(\"runs\", () => E.gen(function* () { E.sync(() => expect(run()).toBe(1)).pipe(E.asVoid) }))",
+      "import { Effect as E } from \"effect\"; import { it, expect } from \"@effect/vitest\"; it.effect(\"runs\", () => E.gen(function* () { E.sync(() => expect(run()).toBe(1)) }))",
+      "it.effect.prop(\"reads\", [arb], () => Effect.void)",
+      "it.prop(\"reads\", [arb], ([n]) => { read(n) })",
+      "it.prop(\"reads\", [arb], () => true)",
+      "import {it} from \"@effect/vitest\"; it.effect(\"loads\",()=>Effect.void)",
+      "import {it} from \"vitest\"; it(\"loads\",()=>load())",
+      "import {it} from \"@effect/vitest\"; it.live(\"loads\",()=>Effect.void)",
+      "import {test} from \"vitest\"; const commands=local; test(\"runs\",()=>commands.playgroundRecovery(url))"
+    ]
+  },
+  "landmines/review-timeout": {
+    filename: "case.test.ts",
+    valid: [
+      "it.effect.prop(\"reads\", { timeout: arb }, check)",
+      "it(\"reads\", run)"
+    ],
+    invalid: [
+      "it.effect.prop(\"reads\", [arb], check, {timeout:10000})",
+      "it.prop(\"reads\", [arb], check, 5000)",
+      "it.effect(\"reads\", {timeout:10000}, run)"
+    ]
+  },
+  "landmines/no-flake-masking": {
+    filename: "case.test.ts",
+    "valid": [
+      "import { flakyTest } from \"other\"; flakyTest(check)",
+      "import { flakyTest as again } from \"@effect/vitest\"; function run(again) { again(check) }",
+      "it(\"runs\", {retry:0},run)",
+      "export default { test: { retry: 0 } }",
+      "it.prop(\"reads\", {retry: arb}, check)",
+      "it.effect.prop(\"reads\", [arb], check, { retry: 0 })",
+      "it(\"loads\", run)"
+    ],
+    "invalid": [
+      "import { it, flakyTest } from \"@effect/vitest\"; it.effect(\"runs\", () => flakyTest(check))",
+      "import { flakyTest as again } from \"@effect/vitest\"; again(check)",
+      "import * as V from \"@effect/vitest\"; V.flakyTest(check)",
+      "import { it as test } from \"@effect/vitest\"; test.flakyTest(check)",
+      "it.effect.prop(\"reads\", [arb], check, { retry: 3 })",
+      "it.prop(\"reads\", [arb], check, { retry: 1 })",
+      "it(\"loads\", { retry: 3 }, run)"
+    ]
+  },
+  "landmines/no-fixed-sleep": {
+    filename: "case.test.ts",
+    "valid": [
+      "it(\"loads\",async () => {await ready()})"
+    ],
+    "invalid": [
+      "it(\"loads\",async () => {await new Promise(resolve => setTimeout(resolve, 100))})"
+    ]
+  },
+  "landmines/no-unsignaled-poll": {
+    filename: "case.test.ts",
+    "valid": [
+      "expect.poll(() => page.title()).toBe(\"ready\")"
+    ],
+    "invalid": [
+      "expect.poll(() => requests.length).toBe(1)"
+    ]
+  },
+
   "effect/noManagedRuntimeInEffect": {
     "valid": [
       "import { Effect, ManagedRuntime, Stream, Console } from \"effect\"; const rt=ManagedRuntime.make(layer)"
