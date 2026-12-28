@@ -33,21 +33,9 @@
   "effect/noManagedRuntimeInEffect": "all",
   "effect/noRunCollectOnUnboundedStream": "all",
   "effect/noSilentCatchAll": "all",
-  "effect/noUnboundedConcurrency": [
-    "core",
-    "memory",
-    "nfs",
-    "node",
-    "persistence"
-  ],
+  "effect/noUnboundedConcurrency": "all",
   "anti-slop-effect/no-detached-fiber": "all",
-  "anti-slop-effect/no-unbounded-buffer": [
-    "core",
-    "memory",
-    "nfs",
-    "node",
-    "persistence"
-  ],
+  "anti-slop-effect/no-unbounded-buffer": "all",
   "anti-slop-effect/no-redacted-telemetry": "all",
   "anti-slop-effect/no-unbounded-retry": "all",
   "anti-slop-effect/no-input-sized-concurrency": "all",

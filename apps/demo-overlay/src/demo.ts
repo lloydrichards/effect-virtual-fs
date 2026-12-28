@@ -1,6 +1,6 @@
 import { VirtualFileSystem as Vfs } from "@effect-vfs/core"
 import * as BunCrypto from "@effect/platform-bun/BunCrypto"
-import { Cause, Console, Effect, Layer, Predicate, Queue, Ref, Stream } from "effect"
+import { Cause, Console, Effect, Layer, Predicate, Ref, Stream, TxRef } from "effect"
 import { LanguageModelLive, type ObserveTool, runAgent, type ToolObservation } from "./agent.js"
 import {
   pacing,
@@ -87,10 +87,12 @@ export const walkthrough = Effect.scoped(Effect.gen(function*() {
   const author = yield* sharedWorkspace.caller()
   const reviewer = yield* sharedWorkspace.caller()
   // The watch belongs to the shared overlay, so it reports both callers' file changes.
-  const watchQueue = yield* Queue.unbounded<Vfs.Change>()
+  const displayedChanges = yield* TxRef.make(0)
   const watch = yield* sharedWorkspace.watch()
   yield* watch.pipe(
-    Stream.runForEach((event) => showWatchEvent(event).pipe(Effect.andThen(Queue.offer(watchQueue, event)))),
+    Stream.runForEach((event) =>
+      showWatchEvent(event).pipe(Effect.andThen(TxRef.update(displayedChanges, (count) => count + 1)))
+    ),
     Effect.forkScoped
   )
 
@@ -137,8 +139,10 @@ export const walkthrough = Effect.scoped(Effect.gen(function*() {
     action.role !== "planner" && action.operation === "write"
   ).length
 
-  // Drain the watch before printing the capture stage so late events stay with their writes.
-  yield* Queue.takeN(watchQueue, sharedWrites)
+  // Wait for the display to catch up without retaining the changes or blocking the watch.
+  yield* Effect.tx(Effect.gen(function*() {
+    if ((yield* TxRef.get(displayedChanges)) < sharedWrites) return yield* Effect.txRetry
+  }))
   yield* showMessage("AUTHOR", `${authorResult.response} (${authorResult.turns} turns)`)
   yield* showMessage("REVIEWER", `${reviewerResult.response} (${reviewerResult.turns} turns)`)
   yield* pacing

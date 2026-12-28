@@ -2547,10 +2547,12 @@ describe("reference mutations", () => {
             const fs = yield* Vfs.Caller
             const root = yield* fs.root
 
+            const racers = 16
+
             const results = yield* Effect.forEach(
-              Array.from({ length: 16 }, (_, index) => index),
+              Array.from({ length: racers }, (_, index) => index),
               (index) => fs.mkdir(Vfs.Entry(root, name(`d-${index}`))),
-              { concurrency: "unbounded" }
+              { concurrency: racers }
             )
 
             const ordered = [...results].sort((left, right) => left.directory.before < right.directory.before ? -1 : 1)
