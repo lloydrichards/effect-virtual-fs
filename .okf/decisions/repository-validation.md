@@ -11,6 +11,10 @@ sources:
     title: Shared Effect diagnostic policy and scoped exceptions
   - resource: ../../oxlint.config.ts
     title: Native Oxlint configuration derived from the shared diagnostic policy
+  - resource: ../../tools/checks/lint-integrity.mjs
+    title: Compare policy declarations with the immediate base
+  - resource: ../../tools/checks/test/lint-integrity.test.mjs
+    title: Coverage promotions and regression cases
   - resource: ../../tools/checks/library-exports.mjs
     title: Production library export checks
   - resource: ../../.fallowrc.json
@@ -37,7 +41,7 @@ sources:
     title: Custom rule provenance and local contract
   - resource: ../../packages/effect-preview/upstream/manifest.json
     title: Imported engine provenance
-generated: { by: codex/okf, at: "2026-12-27T23:20:19+01:00" }
+generated: { by: codex/okf, at: "2026-12-28T01:36:00+01:00" }
 ---
 
 # Repository validation policy
@@ -98,6 +102,12 @@ Enabled Oxlint rules report errors. Root Oxlint rejects unused disable directive
 that report a diagnostic on that code.
 Remove stale rule names when an override already allows the operation. The suppression fixtures exercise the root
 configuration on library, test, tooling, and generated paths, including whether lint processes each file.
+
+Compare policy declarations with the merge base of HEAD and the immediate PR parent. Keep existing blocking rules,
+plugin registrations, promoted areas, strict compiler checks, project inputs and validation commands. New exclusions
+or changes to existing rule options need explicit policy review and a corresponding comparator test. Explain new
+lint suppressions with named targets and a trailing `-- reason`. Describe the rejected call on a TypeScript negative
+test. The comparison reads source as data. Review computed configuration, plugin implementations and CI edits separately.
 
 Lint permits domain names such as `Shape`, ordinary `typeof` narrowing, and conditional property omission. Use Schema or
 explicit validation at input boundaries. Typed promise checks catch an async callback passed to a synchronous API.

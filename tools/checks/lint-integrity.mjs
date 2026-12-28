@@ -1,0 +1,268 @@
+import { execFileSync } from "node:child_process"
+import { createRequire } from "node:module"
+import coverage from "../oxlint/coverage.json" with { type: "json" }
+import { root } from "./repository.mjs"
+
+// Use the same compiler API as the dependency checker. Never import code from the comparison tree.
+const require = createRequire(new URL("../../packages/effect-preview/package.json", import.meta.url))
+
+const ts = require("typescript-js")
+
+const printer = ts.createPrinter({ removeComments: true })
+
+const render = (node) => printer.printNode(ts.EmitHint.Unspecified, node, node.getSourceFile())
+
+const strict = new Set([
+  "strict",
+  "noImplicitAny",
+  "noImplicitThis",
+  "strictBindCallApply",
+  "strictBuiltinIteratorReturn",
+  "strictFunctionTypes",
+  "strictNullChecks",
+  "strictPropertyInitialization",
+  "alwaysStrict",
+  "useUnknownInCatchVariables",
+  "exactOptionalPropertyTypes",
+  "noFallthroughCasesInSwitch",
+  "noImplicitOverride",
+  "noImplicitReturns",
+  "noPropertyAccessFromIndexSignature",
+  "noUncheckedIndexedAccess",
+  "noUnusedLocals",
+  "noUnusedParameters",
+  "forceConsistentCasingInFileNames"
+])
+
+function compiler(config, required, exceptions) {
+  const options = config.compilerOptions ?? {}
+
+  for (const [key, value] of Object.entries(options)) {
+    if (strict.has(key)) (value ? required : exceptions).add(key)
+
+    if (["noCheck", "skipLibCheck"].includes(key)) (value ? exceptions : required).add(key)
+  }
+
+  if (!config.include && !config.files) required.add("implicit project inputs")
+
+  if (config.extends) required.add("extends " + JSON.stringify(config.extends))
+
+  for (const key of ["include", "files", "references"]) {
+    for (const entry of config[key] ?? []) required.add(key + " " + JSON.stringify(entry))
+  }
+
+  for (const entry of config.exclude ?? []) exceptions.add("exclude " + entry)
+
+  for (const plugin of options.plugins ?? []) {
+    if (plugin.name !== "@effect/language-service") continue
+    required.add(plugin.name)
+
+    for (const [name, value] of Object.entries(plugin.diagnosticSeverity ?? {})) {
+      const target = value === "error" ? required : exceptions
+      target.add("Effect " + name + " " + value)
+    }
+
+    for (const override of plugin.overrides ?? []) exceptions.add("Effect override " + JSON.stringify(override))
+
+    for (const name of plugin.allowedExperimentalApis ?? []) exceptions.add("experimental " + name)
+  }
+}
+
+function jsonPolicy(file, source, required, exceptions) {
+  if (!source) return
+  const { config, error } = ts.parseConfigFileTextToJson(file, source)
+
+  if (error || !config) throw new Error("Invalid policy " + file)
+
+  if (file === "tools/oxlint/coverage.json") {
+    for (const [id, scope] of Object.entries(config)) {
+      if (scope === "audit") continue
+      required.add("enforce " + id)
+
+      if (scope === "all") required.add("all " + id)
+      else for (const area of scope) required.add("area " + id + " " + area)
+    }
+  } else if (file.endsWith("package.json")) {
+    for (const [name, script] of Object.entries(config.scripts ?? {})) {
+      if (!/^(?:check|validate|lint|type-check|test|docs:check|format:check|prepare)(?:$|:)/.test(name)) continue
+
+      for (const command of script.split("&&")) required.add(name + " " + command.trim())
+    }
+  } else compiler(config, required, exceptions)
+}
+
+function oxlint(tree, required, exceptions, promoted) {
+  const entries = (node) => ts.isArrayLiteralExpression(node) ? node.elements : [node]
+
+  function visit(node) {
+    if (ts.isPropertyAssignment(node)) {
+      const key = node.name.text
+      const value = node.initializer
+
+      if (["rules", "options", "categories"].includes(key)) {
+        const files = node.parent.properties.find((p) => p.name?.text === "files")?.initializer
+        const scope = files ? render(files) : key
+        const excluded = node.parent.properties.find((p) => p.name?.text === "excludeFiles")?.initializer
+
+        if (!ts.isObjectLiteralExpression(value)) throw new Error("Expected literal " + key)
+
+        for (const property of value.properties) {
+          if (scope === "rules" && ts.isSpreadAssignment(property) && render(property.expression) === "ratchet.rules") {
+            for (const [id, status] of Object.entries(promoted)) {
+              if (status === "all") required.add("rules " + JSON.stringify(id) + ": \"error\"")
+            }
+          }
+
+          const severity = property.initializer && entries(property.initializer)[0]?.text
+          const target = ["off", "warn", "0", "1"].includes(severity) ? exceptions : required
+          const declaration = scope + " " + render(property)
+          target.add(declaration)
+
+          // Two overrides can share a file glob and enforce different rules.
+          if (excluded) {
+            for (const pattern of entries(excluded)) exceptions.add(declaration + " excludeFiles " + render(pattern))
+          }
+        }
+      }
+
+      if (["extends", "plugins", "jsPlugins", "ignorePatterns", "overrides"].includes(key)) {
+        for (const item of entries(value)) {
+          if (key === "overrides" && ts.isObjectLiteralExpression(item)) continue
+          const target = key === "ignorePatterns" ? exceptions : required
+          target.add(key + " " + render(item))
+        }
+      }
+    }
+
+    ts.forEachChild(node, visit)
+  }
+
+  visit(tree)
+}
+
+// Read actual comment trivia. A string containing a fixture directive is not a suppression.
+function directives(tree, exceptions) {
+  const seen = new Set()
+  const lines = tree.text.split(/\r?\n/)
+  const totals = new Map()
+
+  function comment(start, end) {
+    if (seen.has(start)) return
+    seen.add(start)
+    const text = tree.text.slice(start, end).replace(/^\/[/*]|\*\/$/g, "").trim()
+
+    const match =
+      /^(?:(?:eslint|oxlint)-disable(?:-next-line|-line)?|@effect-diagnostics(?:-next-line)?|@ts-(?:ignore|nocheck|expect-error))\b/
+        .exec(text)
+
+    if (!match) return
+    const directive = match[0]
+    const [targets, reason] = text.slice(directive.length).trim().split(/\s+--\s+/, 2)
+    const negative = directive === "@ts-expect-error"
+
+    if (negative && targets.replace(/^[-: ]+/, "").length >= 3) return
+
+    if (targets && reason?.trim() && !directive.startsWith("@ts-")) return
+    const line = tree.getLineAndCharacterOfPosition(end).line
+
+    const target = directive.endsWith("next-line") || directive.startsWith("@ts-")
+      ? lines[line + 1]
+      : directive.endsWith("-line")
+      ? lines[line]
+      : ""
+
+    const key = text + " " + (target ?? "").trim()
+    const count = (totals.get(key) ?? 0) + 1
+    totals.set(key, count)
+    exceptions.add("unexplained suppression " + key + " #" + count)
+  }
+
+  const visit = (node) => {
+    ts.forEachLeadingCommentRange(tree.text, node.pos, comment)
+    ts.forEachTrailingCommentRange(tree.text, node.end, comment)
+    ts.forEachChild(node, visit)
+  }
+
+  visit(tree)
+}
+
+function policy(file, source, promoted = {}) {
+  const required = new Set()
+  const exceptions = new Set()
+
+  if (file.endsWith(".json")) jsonPolicy(file, source, required, exceptions)
+  else if (
+    source &&
+    (file === "oxlint.config.ts" || file === "tools/checks/validate.mjs" ||
+      /(?:lint-disable|@ts-|@effect-diagnostics)/.test(source))
+  ) {
+    const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
+
+    if (file === "oxlint.config.ts") {
+      if (tree.parseDiagnostics.length) throw new Error("Cannot read Oxlint config")
+      oxlint(tree, required, exceptions, promoted)
+    }
+
+    if (file === "tools/checks/validate.mjs") {
+      const visit = (node) => {
+        if (ts.isPropertyAssignment(node) && node.name.text === "command") {
+          required.add("phase " + render(node.initializer))
+        }
+
+        ts.forEachChild(node, visit)
+      }
+
+      visit(tree)
+    }
+
+    directives(tree, exceptions)
+  }
+
+  return { required, exceptions }
+}
+
+export function regressions(file, before, after, promoted = {}) {
+  const base = policy(file, before)
+  const head = policy(file, after, promoted)
+  const issues = []
+
+  for (const item of base.required) {
+    if (item.startsWith("area ") && head.required.has("all " + item.split(" ")[1])) continue
+
+    if (!head.required.has(item)) issues.push("Lost check " + item)
+  }
+
+  for (const item of head.exceptions) {
+    if (!base.exceptions.has(item)) issues.push("Added exception " + item)
+  }
+
+  return issues
+}
+
+if (import.meta.main) {
+  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" })
+  const base = git("merge-base", "--", Bun.env.ANTI_SLOP_BASE || "HEAD", "HEAD").trim()
+  const previous = new Set(git("ls-tree", "-rz", "--name-only", base).split("\0"))
+
+  const paths = new Set([
+    ...git("diff", "--name-only", "--no-renames", "-z", base, "--").split("\0"),
+    ...git("ls-files", "--others", "--exclude-standard", "-z").split("\0")
+  ])
+
+  for (const file of paths) {
+    if (
+      !/(?:\.[cm]?[jt]sx?$|(?:^|\/)(?:package|tsconfig[^/]*?)\.json$|^packages\/config-typescript\/.*\.json$|^tools\/oxlint\/coverage\.json$)/
+        .test(file)
+    ) continue
+
+    if (/^packages\/effect-preview\/(?:src|test|typetest)\//.test(file)) continue
+    const before = previous.has(file) ? git("show", base + ":" + file) : ""
+    const source = Bun.file(file)
+    const after = await source.exists() ? await source.text() : ""
+
+    for (const issue of regressions(file, before, after, coverage)) {
+      console.error(file + ": " + issue)
+      process.exitCode = 1
+    }
+  }
+}

@@ -10,13 +10,19 @@ concurrency:
 jobs:
   validate:
     name: Validate
+    env:
+      ANTI_SLOP_BASE: ${{ github.event.pull_request.base.sha }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
+      - name: Compare lint policy independently of package scripts
+        run: bun tools/checks/lint-integrity.mjs
       - run: bun run validate
       - name: Benchmark correctness smoke
         env:
