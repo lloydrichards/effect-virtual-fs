@@ -17,6 +17,8 @@
     "format": "dprint fmt",
     "format:check": "dprint check",
     "lint": "oxlint --type-aware --disable-nested-config",
+    "lint:audit": "bun tools/checks/lint-audit.mjs",
+    "lint:ratchet": "bun tools/checks/lint-audit.mjs --list",
     "lint:audit-boundaries": "oxlint --config tools/oxlint/boundary-audit.config.ts --disable-nested-config",
     "lint:complexity": "fallow health --production --complexity --report-only",
     "lint:dead": "bun tools/checks/library-exports.mjs",

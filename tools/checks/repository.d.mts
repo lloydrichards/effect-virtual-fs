@@ -42,6 +42,8 @@ export interface PublicEntry {
 
 export const root: string
 
+export const lintAreas: Record<string, Array<string>>
+
 export const policies: Readonly<Record<string, RepositoryPolicy>>
 
 export const sharedTestProjects: ReadonlyArray<{ readonly directory: string; readonly name: string }>

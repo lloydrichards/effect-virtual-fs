@@ -1,0 +1,7 @@
+{
+  "anti-slop/no-widen-then-assert": "all",
+  "anti-slop/no-known-value-widening": "audit",
+  "anti-slop/no-unknown-parameters": "audit",
+  "typescript/no-explicit-any": "audit",
+  "typescript/no-non-null-assertion": "audit"
+}

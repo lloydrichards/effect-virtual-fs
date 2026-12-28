@@ -1,4 +1,5 @@
 import { eslintCompatPlugin } from "@oxlint/plugins"
+import { withModes } from "../modes/wrap.ts"
 
 import { noManualEffectErrorTagRule } from "./rules/no-manual-effect-error-tag.ts"
 import { noManualTagComparisonRule } from "./rules/no-manual-tag-comparison.ts"
@@ -16,4 +17,4 @@ const antiSlopEffectPlugin = eslintCompatPlugin({
   }
 })
 
-export default antiSlopEffectPlugin
+export default withModes(antiSlopEffectPlugin)

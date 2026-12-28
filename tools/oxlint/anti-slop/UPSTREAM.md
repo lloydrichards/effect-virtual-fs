@@ -35,3 +35,10 @@ An explicit `typeof Internal.operation` annotation remains allowed. These syntax
 Run `bun run test:tooling` to check accepted and rejected cases for every enabled custom rule. Fixtures and their runner live
 in `tools/oxlint/test`, beside the implementation. The runner rejects unexpected diagnostics and failed subprocesses.
 `bun run lint` only lints source; `bun run type-check` checks the plugin and vendored support code.
+
+## Incremental enforcement
+
+The mode wrapper, diff parser, error and location helpers come from
+[effect-atproto e92e9cd4](https://github.com/lloydrichards/effect-atproto/tree/e92e9cd41679cba511740da797007b76903bc155/tools/oxlint/anti-slop),
+adapted there from K-Mistele/anti-slop at `82550e3682368fc31b4490c3891f6c6c8e07436c` under the included MIT license.
+Both local plugin entry points retain full diagnostic spans. Only explicitly enrolled rules use changed-line filtering.

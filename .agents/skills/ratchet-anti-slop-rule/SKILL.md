@@ -16,6 +16,9 @@ and a legitimate counterexample. For upstream changes use [maintain-anti-slop](.
   `bun run oxlint --type-aware --disable-nested-config -c oxlint.candidate.ts --format=json <bad.ts> <good.ts>`.
   Check that both files participated and only the failing example produced the expected rule ID and location.
   Check later overrides. Remove the examples before measuring debt and keep the temporary config and reports out of commits.
+- Use `bun run lint:audit --json` for counts and locations across all registered rules. Narrow with
+  `bun run lint:ratchet --rule typescript/no-explicit-any --area nfs`. Area names follow
+  [the registry](../../../tools/checks/repository.mjs). For example, nfs, nfs-test, nfs-bench and nfs-tools advance separately.
 - Inventory whole files, including clean areas. Separate library source, tests, benchmarks, apps and tooling.
   Check the command status, file count, ownership and diagnostics. An empty selection or broken plugin cannot prove zero.
 
@@ -25,8 +28,12 @@ Work on one cause at a time, preferably finishing an area. Turn false positives 
 coverage. Preserve typed failures, resource lifetime, ordering, sparse arrays, byte ownership and public signatures.
 Avoid casts, new suppressions, broader ignores and historical debt snapshots to make a count pass.
 
-Add accepted and rejected examples to `tools/oxlint/test/cases.mjs` when the root or boundary audit config
-includes the rule. Run `bun run test:tooling` then. The shared fixture runner cannot see temporary configs.
+Register default-option rules in [coverage.json](../../../tools/oxlint/coverage.json) as `"audit"`. Add accepted and
+rejected cases to `tools/oxlint/test/cases.mjs` in the same change and run `bun run test:tooling`. The fixture runner
+requires the IDs in the shared configs and coverage registry to match its cases. It cannot see a temporary config.
+Move to an array of clean area names and promote to `"all"` at global zero.
+Check stacked enforcement with `ANTI_SLOP_BASE=<parent-sha> bun run lint`. The local default compares to HEAD.
+Use `ANTI_SLOP_MODE=all` to check all lines for wrapped rules. The audit also enables unpromoted native candidates.
 
 Require full-file errors in clean areas. Use changed-line checks only for rules with a tested diff adapter.
 Compare stacked PRs to their immediate parent. Verify untracked files, multiline reports, untouched findings in

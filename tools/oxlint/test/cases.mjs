@@ -1,5 +1,13 @@
 /** Each case runs with only its owning rule enabled, so unrelated diagnostics cannot hide a false positive. */
 export const ruleCases = {
+  "typescript/no-explicit-any": {
+    valid: ["const value: unknown = input"],
+    invalid: ["const value: any = input"]
+  },
+  "typescript/no-non-null-assertion": {
+    valid: ["const result = item?.value"],
+    invalid: ["const result = item!.value"]
+  },
   "anti-slop/no-reduce-accumulator-copy": {
     valid: [
       "const result = [1, 2].reduce((acc, value) => { acc.push(value); return acc }, [])",
