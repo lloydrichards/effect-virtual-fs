@@ -28,6 +28,11 @@ Use the [package benchmarks skill](.agents/skills/package-benchmarks/SKILL.md) w
 
 Omit Codex signatures and co-author trailers. Give new branches descriptive names without the `codex/` prefix.
 
+## Lint policy changes
+
+Use [maintain-anti-slop](.agents/skills/maintain-anti-slop/SKILL.md) to import or update Oxlint plugins.
+Use [ratchet-anti-slop-rule](.agents/skills/ratchet-anti-slop-rule/SKILL.md) to measure a candidate and expand enforcement.
+
 ## Repository standards
 
 Follow the [repository validation policy](.okf/decisions/repository-validation.md) and
