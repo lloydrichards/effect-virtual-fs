@@ -1,0 +1,15 @@
+import { concurrencyRule } from "../../effect/shared/concurrency.ts"
+import { withModes } from "../../modes/wrap.ts"
+import { noManagedRuntimeInEffect } from "./rules/no-managed-runtime-in-effect.ts"
+import { noRunCollectOnUnboundedStream } from "./rules/no-run-collect-on-unbounded-stream.ts"
+import { noSilentCatchAll } from "./rules/no-silent-catch-all.ts"
+
+export default withModes({
+  meta: { name: "effect" },
+  rules: {
+    noManagedRuntimeInEffect,
+    noRunCollectOnUnboundedStream,
+    noSilentCatchAll,
+    noUnboundedConcurrency: concurrencyRule("unbounded")
+  }
+})

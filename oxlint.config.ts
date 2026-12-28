@@ -35,6 +35,7 @@ export default defineConfig({
     "reportUnusedDisableDirectives": "error"
   },
   "jsPlugins": [
+    { "name": "effect", "specifier": "./tools/oxlint/anti-slop/vendor/effect-oxlint/index.ts" },
     {
       "name": "anti-slop",
       "specifier": "./tools/oxlint/anti-slop/index.ts"

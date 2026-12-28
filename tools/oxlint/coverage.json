@@ -3,5 +3,34 @@
   "anti-slop/no-known-value-widening": "audit",
   "anti-slop/no-unknown-parameters": "audit",
   "typescript/no-explicit-any": "audit",
-  "typescript/no-non-null-assertion": "audit"
+  "typescript/no-non-null-assertion": "audit",
+  "effect/noManagedRuntimeInEffect": "all",
+  "effect/noRunCollectOnUnboundedStream": "all",
+  "effect/noSilentCatchAll": "all",
+  "effect/noUnboundedConcurrency": [
+    "core",
+    "memory",
+    "nfs",
+    "node",
+    "persistence"
+  ],
+  "anti-slop-effect/no-detached-fiber": "all",
+  "anti-slop-effect/no-unbounded-buffer": [
+    "core",
+    "memory",
+    "nfs",
+    "node",
+    "persistence"
+  ],
+  "anti-slop-effect/no-redacted-telemetry": "all",
+  "anti-slop-effect/no-unbounded-retry": "all",
+  "anti-slop-effect/no-input-sized-concurrency": "all",
+  "anti-slop-effect/review-retry-filter": "audit",
+  "anti-slop-effect/throw-in-effect-gen": [
+    "memory",
+    "nfs",
+    "node",
+    "persistence"
+  ],
+  "anti-slop-effect/require-cause-when-narrowing": "audit"
 }
