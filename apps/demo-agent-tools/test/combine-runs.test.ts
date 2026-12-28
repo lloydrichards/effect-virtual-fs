@@ -47,23 +47,24 @@ it.layer(BunCrypto.layer)((it) => {
       const request = { ours: ours.runId, theirs: theirs.runId }
       const unresolved = yield* handlers.combine_runs(request)
 
-      if (unresolved.status !== "preview") throw new Error("Expected a conflict preview")
+      assert.ok(unresolved.status === "preview", "Expected a conflict preview")
 
       assert.lengthOf(unresolved.conflicts, 1)
-      const conflict = unresolved.conflicts[0]!
+      const conflict = unresolved.conflicts[0]
 
-      if (conflict.kind !== "rename") throw new Error("Expected a rename conflict")
+      assert.ok(conflict?.kind === "rename", "Expected a rename conflict")
 
       assert.strictEqual(conflict.ours, projectRoot + "/" + oursPath)
       assert.strictEqual(conflict.theirs, projectRoot + "/" + theirsPath)
       assert.deepStrictEqual(yield* appliedFiles(base, unresolved.previewDelta), [["draft.md", original]])
 
+      const key = conflict.key
       const options = [["ours", "a.md"], ["theirs", "b.md"], ["base", "draft.md"]] as const
 
       for (const [take, name] of options) {
-        const resolved = yield* handlers.combine_runs({ ...request, resolutions: [{ key: conflict.key, take }] })
+        const resolved = yield* handlers.combine_runs({ ...request, resolutions: [{ key, take }] })
 
-        if (resolved.status !== "ready") throw new Error("Expected a ready handoff")
+        assert.ok(resolved.status === "ready", "Expected a ready handoff")
 
         assert.deepStrictEqual(yield* appliedFiles(base, resolved.delta), [[name, original]])
       }

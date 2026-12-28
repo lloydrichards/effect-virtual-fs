@@ -4,6 +4,7 @@ import { LiveVolume } from "@effect-vfs/core"
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto"
 import { ByteSize, Effect, Layer } from "effect"
 import * as R2LiveImageStore from "../src/R2LiveImageStore.js"
+import { R2SmokeError } from "./r2-smoke-error.js"
 
 const required = (name: string) => {
   const value = process.env[name]
@@ -58,7 +59,9 @@ try {
     Effect.gen(function*() {
       const store = yield* LiveVolume.LiveImageStore
 
-      if (text(yield* store.loadOrCreate(bytes("initial"))) !== "initial") throw new Error("initial image mismatch")
+      if (text(yield* store.loadOrCreate(bytes("initial"))) !== "initial") {
+        return yield* new R2SmokeError({ message: "initial image mismatch" })
+      }
     }).pipe(Effect.provide(storeLayer))
   )
 
@@ -87,9 +90,13 @@ try {
     Effect.gen(function*() {
       const store = yield* LiveVolume.LiveImageStore
 
-      if (text(yield* store.loadOrCreate(bytes("ignored"))) !== "initial") throw new Error("reopen mismatch")
+      if (text(yield* store.loadOrCreate(bytes("ignored"))) !== "initial") {
+        return yield* new R2SmokeError({ message: "reopen mismatch" })
+      }
 
-      if ((yield* store.commit(bytes("updated"))) !== "committed") throw new Error("commit was not acknowledged")
+      if ((yield* store.commit(bytes("updated"))) !== "committed") {
+        return yield* new R2SmokeError({ message: "commit was not acknowledged" })
+      }
     }).pipe(Effect.provide(storeLayer))
   )
 
@@ -97,7 +104,9 @@ try {
     Effect.gen(function*() {
       const store = yield* LiveVolume.LiveImageStore
 
-      if (text(yield* store.loadOrCreate(bytes("ignored"))) !== "updated") throw new Error("committed image mismatch")
+      if (text(yield* store.loadOrCreate(bytes("ignored"))) !== "updated") {
+        return yield* new R2SmokeError({ message: "committed image mismatch" })
+      }
     }).pipe(Effect.provide(storeLayer))
   )
 

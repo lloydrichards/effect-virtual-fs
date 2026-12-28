@@ -56,7 +56,7 @@ export const attachStore = (
             // Keep the inode for its handle without adding its former name back to the tree.
             const prior = State.getNode(committed, ino)
 
-            if (prior?.kind !== "directory") throw new Error("Missing prior directory")
+            if (prior?.kind !== "directory") return yield* Effect.die(new Error("Missing prior directory"))
             detached.push({
               ...prior,
               revision: common.revision,

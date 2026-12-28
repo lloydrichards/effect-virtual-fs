@@ -1,6 +1,6 @@
 import { VirtualFileSystem as Vfs } from "@effect-vfs/core"
 import * as BunCrypto from "@effect/platform-bun/BunCrypto"
-import { it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import { Effect, Option, Schema } from "effect"
 // Native subprocess I/O keeps the test client independent of the server’s BunStdio implementation.
 // oxlint-disable-next-line effecttsgo/node-builtin-import
@@ -430,7 +430,7 @@ it.live("should complete the packed Code Mode release handoff over MCP", () =>
 
     const clean = yield* merge({ ours: rename, theirs: edit })
 
-    if (clean.status !== "ready") throw new Error("Expected a ready handoff")
+    assert.ok(clean.status === "ready", "Expected a ready handoff")
 
     const applied = yield* apply(clean.delta)
     expect(yield* read(applied, "plans/moved.md")).toBe("QA approved")
@@ -448,11 +448,13 @@ it.live("should complete the packed Code Mode release handoff over MCP", () =>
 
     const preview = yield* merge({ ours, theirs })
 
-    if (preview.status !== "preview") throw new Error("Expected a preview with two choices")
+    assert.ok(preview.status === "preview", "Expected a preview with two choices")
 
     expect(preview.conflicts).toHaveLength(2)
-    const renameGroup = preview.conflicts.find((group) => group.kind === "rename")!
-    const linkGroup = preview.conflicts.find((group) => group.kind === "path")!
+    const renameGroup = preview.conflicts.find((group) => group.kind === "rename")
+    const linkGroup = preview.conflicts.find((group) => group.kind === "path")
+    assert.isDefined(renameGroup)
+    assert.isDefined(linkGroup)
     expect(renameGroup.affectedPaths).toEqual(
       ["draft.md", "friday.md", "rollback.md"].map((name) => projectRoot + "/plans/" + name)
     )
@@ -462,7 +464,7 @@ it.live("should complete the packed Code Mode release handoff over MCP", () =>
     const first = { key: renameGroup.key, take: "ours" } as const
     const partial = yield* merge({ ours, theirs, resolutions: [first] })
 
-    if (partial.status !== "preview") throw new Error("Expected the remaining hard-link conflict")
+    assert.ok(partial.status === "preview", "Expected the remaining hard-link conflict")
 
     expect(partial.conflicts.map((group) => group.key)).toEqual([linkGroup.key])
     const stale = yield* call("combine_runs", { ours: theirs, theirs: ours, resolutions: [first] })
@@ -472,7 +474,7 @@ it.live("should complete the packed Code Mode release handoff over MCP", () =>
 
     const final = yield* merge({ ours, theirs, resolutions: [first, { key: linkGroup.key, take: "theirs" }] })
 
-    if (final.status !== "ready") throw new Error("Expected all choices to settle the handoff")
+    assert.ok(final.status === "ready", "Expected all choices to settle the handoff")
 
     const handoff = yield* apply(final.delta)
     expect(yield* read(handoff, "plans/friday.md")).toContain("Release on Friday.")
