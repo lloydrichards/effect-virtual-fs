@@ -85,14 +85,23 @@ export function Layout({ children }: { children: React.ReactNode }) {
   )
 }
 
+function isTocItem(item: unknown): item is TOCItem {
+  return typeof item === "object" && item !== null &&
+    "id" in item && typeof item.id === "string" &&
+    "value" in item && typeof item.value === "string" &&
+    "depth" in item && typeof item.depth === "number"
+}
+
+function routeToc(handle: unknown): Array<TOCItem> {
+  if (typeof handle !== "object" || handle === null || !("toc" in handle)) return []
+
+  return Array.isArray(handle.toc) && handle.toc.every(isTocItem) ? handle.toc : []
+}
+
 export default function App() {
   const matches = useMatches()
   const location = useLocation()
-  const lastMatch = matches[matches.length - 1]
-  // SAFETY: React Router leaves route handles application-defined; this app only reads its optional TOC export.
-  // biome-ignore lint/suspicious/noExplicitAny: React Router's useMatches handle is untyped
-  const routeToc: Array<TOCItem> = (lastMatch?.handle as any)?.toc ?? []
-  const [toc, setToc] = useState(routeToc)
+  const [toc, setToc] = useState(() => routeToc(matches.at(-1)?.handle))
 
   useEffect(() => {
     const headings = Array.from(

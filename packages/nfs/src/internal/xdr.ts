@@ -2,6 +2,7 @@ import * as ByteSize from "effect/ByteSize"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
+import * as ReadonlyRecord from "effect/Record"
 import * as Result from "effect/Result"
 import * as SynchronizedRef from "effect/SynchronizedRef"
 
@@ -96,9 +97,9 @@ export interface XdrCodec<A> {
 
 const codec = <A>(read: Read<A>, write: Write<A>): XdrCodec<A> => ({ [CodecImpl]: { read, write } })
 
-type ValueOf<C> = C extends XdrCodec<infer A> ? A : never
+type Fields<F> = { readonly [K in keyof F]: XdrCodec<F[K]> }
 
-type DiscriminatedValue<F> = { readonly [K in keyof F]: { readonly tag: K; readonly value: ValueOf<F[K]> } }[keyof F]
+type DiscriminatedValue<F> = { readonly [K in keyof F]: { readonly tag: K; readonly value: F[K] } }[keyof F]
 
 const readWord: Read<number> = (bytes, at, _limits, path) =>
   Result.map(
@@ -455,10 +456,10 @@ export const XdrCodec = {
             ))
       }
     ),
-  struct: <const F extends Readonly<Record<string, XdrCodec<any>>>>(
-    fields: F
-  ): XdrCodec<{ readonly [K in keyof F]: ValueOf<F[K]> }> => {
-    const entries = Object.entries(fields)
+  struct: <const F extends Readonly<Record<string, unknown>>>(
+    fields: Fields<F>
+  ): XdrCodec<Readonly<F>> => {
+    const entries = ReadonlyRecord.keys<keyof F & string, unknown>(fields).map((name) => [name, fields[name]] as const)
 
     return codec(
       (bytes, at, limits, path) =>
@@ -472,7 +473,7 @@ export const XdrCodec = {
           ),
           // SAFETY: Every entry comes from the corresponding field descriptor and retains its key.
           ([values, next]) =>
-            [Object.fromEntries(values) as { readonly [K in keyof F]: ValueOf<F[K]> }, next] as const
+            [Object.fromEntries(values) as Readonly<F>, next] as const
         ),
       (value, limits, at, path, budget) =>
         !Predicate.isObjectKeyword(value) ?
@@ -482,9 +483,8 @@ export const XdrCodec = {
               (state, [name, field]) =>
                 Result.flatMap(state, ([parts, position]) =>
                   Result.map(
-                    // SAFETY: name comes from Object.entries(fields), so it is a key of F.
                     field[CodecImpl].write(
-                      value[name as keyof F],
+                      value[name],
                       limits,
                       position,
                       [...path, name],
@@ -498,8 +498,8 @@ export const XdrCodec = {
           )
     )
   },
-  discriminant: <const F extends Readonly<Record<number, XdrCodec<any>>>>(
-    cases: F
+  discriminant: <const F extends Readonly<Record<number, unknown>>>(
+    cases: Fields<F>
   ): XdrCodec<DiscriminatedValue<F>> =>
     codec<DiscriminatedValue<F>>(
       (bytes, at, limits, path) =>

@@ -1,4 +1,4 @@
-import { ByteSize, Chunk, Context, Data, Effect, Layer, MutableRef, Result } from "effect"
+import { ByteSize, Chunk, Context, Data, Effect, Layer, MutableRef, Record as ReadonlyRecord, Result } from "effect"
 
 export interface DecodeLimits {
   readonly maxOpaqueBytes: ByteSize.ByteSize
@@ -215,7 +215,7 @@ const codec = <A>(
   [CodecImpl]: { read, write }
 })
 
-type ValueOf<C> = C extends XdrCodec<infer A> ? A : never
+type Fields<F> = { readonly [K in keyof F]: XdrCodec<F[K]> }
 
 export const XdrCodec = {
   uint32: codec((reader) => reader.uint32(), (writer, value) => writer.uint32(value)),
@@ -339,10 +339,10 @@ export const XdrCodec = {
           ))
       }
     ),
-  struct: <const F extends Readonly<Record<string, XdrCodec<any>>>>(
-    fields: F
-  ): XdrCodec<{ readonly [K in keyof F]: ValueOf<F[K]> }> => {
-    const entries = Object.entries(fields)
+  struct: <const F extends Readonly<Record<string, unknown>>>(
+    fields: Fields<F>
+  ): XdrCodec<Readonly<F>> => {
+    const entries = ReadonlyRecord.keys<keyof F & string, unknown>(fields).map((name) => [name, fields[name]] as const)
 
     return codec(
       // SAFETY: Each decoded entry retains its field name and value as a tuple.
@@ -357,12 +357,11 @@ export const XdrCodec = {
               ),
             Result.succeed(Chunk.empty<readonly [string, unknown]>())
           ),
-          (values) => Object.fromEntries(Chunk.toReadonlyArray(values)) as { readonly [K in keyof F]: ValueOf<F[K]> }
+          (values) => Object.fromEntries(Chunk.toReadonlyArray(values)) as Readonly<F>
         ),
-      // SAFETY: Entries come from fields, so their names are keys of F.
       (writer, value) =>
         entries.reduce<EncodeResult<void>>(
-          (state, [name, field]) => Result.flatMap(state, () => field[CodecImpl].write(writer, value[name as keyof F])),
+          (state, [name, field]) => Result.flatMap(state, () => field[CodecImpl].write(writer, value[name])),
           Result.succeed(void 0)
         )
     )

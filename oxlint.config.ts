@@ -102,7 +102,6 @@ export default defineConfig({
     "unicorn/require-post-message-target-origin": "off",
     "unicorn/prefer-add-event-listener": "off",
     "unicorn/prefer-set-has": "off",
-    "typescript/no-explicit-any": "off",
     "typescript/no-empty-interface": "off",
     "typescript/no-namespace": "off",
     "typescript/no-non-null-assertion": "off",

@@ -1,3 +1,6 @@
+import type { ArrayExpression, Expression } from "estree"
+import type { Root } from "mdast"
+import type { MdxjsEsm } from "mdast-util-mdxjs-esm"
 import { toString } from "mdast-util-to-string"
 import { visit } from "unist-util-visit"
 
@@ -11,14 +14,11 @@ export interface TOCItem {
  * Remark plugin that extracts h2-h4 headings from MDX content
  * and injects `export const toc = [...]` into the module.
  */
-// biome-ignore lint/suspicious/noExplicitAny: remark plugins operate on untyped AST nodes
-const remarkTocExport: () => (tree: any) => void = () => {
-  // biome-ignore lint/suspicious/noExplicitAny: remark plugins operate on untyped AST nodes
-  return (tree: any) => {
+const remarkTocExport = () => {
+  return (tree: Root) => {
     const headings: Array<TOCItem> = []
 
-    // biome-ignore lint/suspicious/noExplicitAny: unist visitor callback uses untyped nodes
-    visit(tree, "heading", (node: any) => {
+    visit(tree, "heading", (node) => {
       if (node.depth >= 2 && node.depth <= 4) {
         const value = toString(node)
 
@@ -34,7 +34,7 @@ const remarkTocExport: () => (tree: any) => void = () => {
       }
     })
 
-    const tocArrayAst = {
+    const tocArrayAst: ArrayExpression = {
       type: "ArrayExpression",
       elements: headings.map((h) => ({
         type: "ObjectExpression",
@@ -70,79 +70,52 @@ const remarkTocExport: () => (tree: any) => void = () => {
       }))
     }
 
-    // Inject: export const toc = [...]
-    tree.children.push({
-      type: "mdxjsEsm",
-      value: "",
-      data: {
-        estree: {
-          type: "Program",
-          sourceType: "module",
-          body: [
-            {
-              type: "ExportNamedDeclaration",
-              specifiers: [],
-              source: null,
-              declaration: {
-                type: "VariableDeclaration",
-                kind: "const",
-                declarations: [
-                  {
-                    type: "VariableDeclarator",
-                    id: { type: "Identifier", name: "toc" },
-                    init: tocArrayAst
-                  }
-                ]
-              }
-            }
-          ]
-        }
-      }
-    })
+    tree.children.push(exportValue("toc", tocArrayAst))
+    // React Router reads the handle from the matched route module.
+    tree.children.push(exportValue("handle", {
+      type: "ObjectExpression",
+      properties: [{
+        type: "Property",
+        key: { type: "Identifier", name: "toc" },
+        value: tocArrayAst,
+        kind: "init",
+        computed: false,
+        method: false,
+        shorthand: false
+      }]
+    }))
+  }
+}
 
-    // Inject: export const handle = { toc: [...] }
-    // React Router reads `handle` from route modules via useMatches()
-    tree.children.push({
-      type: "mdxjsEsm",
-      value: "",
-      data: {
-        estree: {
-          type: "Program",
-          sourceType: "module",
-          body: [
-            {
-              type: "ExportNamedDeclaration",
-              specifiers: [],
-              source: null,
-              declaration: {
-                type: "VariableDeclaration",
-                kind: "const",
-                declarations: [
-                  {
-                    type: "VariableDeclarator",
-                    id: { type: "Identifier", name: "handle" },
-                    init: {
-                      type: "ObjectExpression",
-                      properties: [
-                        {
-                          type: "Property",
-                          key: { type: "Identifier", name: "toc" },
-                          value: tocArrayAst,
-                          kind: "init",
-                          computed: false,
-                          method: false,
-                          shorthand: false
-                        }
-                      ]
-                    }
-                  }
-                ]
-              }
+function exportValue(name: string, init: Expression): MdxjsEsm {
+  return {
+    type: "mdxjsEsm",
+    value: "",
+    data: {
+      estree: {
+        type: "Program",
+        sourceType: "module",
+        body: [
+          {
+            type: "ExportNamedDeclaration",
+            attributes: [],
+            specifiers: [],
+            source: null,
+            declaration: {
+              type: "VariableDeclaration",
+              kind: "const",
+              declarations: [
+                {
+                  type: "VariableDeclarator",
+                  id: { type: "Identifier", name },
+                  init
+                }
+              ]
             }
-          ]
-        }
+          }
+        ]
       }
-    })
+    }
   }
 }
 
