@@ -65,6 +65,10 @@ export class TransferError extends Data.TaggedError("TransferError")<{
   readonly path?: Vfs.PathInput
 }> {}
 
+// TaggedError serializes constructor arguments, including any caller-supplied option names.
+const invalidOptions = (field: "required" | "limits") => (cause: Schema.SchemaError) =>
+  Object.defineProperty(new TransferError({ code: "InvalidArgument", field }), "cause", { value: cause })
+
 /** @ignore */
 export type TreeTransferLimits = typeof TreeTransferLimits.Type
 
@@ -181,7 +185,7 @@ export const checkFidelity = Effect.fnUntraced(function*(
   const required = yield* Schema.decodeEffect(RequiredFidelitySchema, { onExcessProperty: "error" })(
     options.required
   ).pipe(
-    Effect.mapError(() => new TransferError({ code: "InvalidArgument", field: "required" }))
+    Effect.mapError(invalidOptions("required"))
   )
 
   const capabilities = SinkCapabilities[destination]
@@ -275,7 +279,7 @@ export const resolveLimits = (limits: TreeTransferLimits | undefined) =>
   limits === undefined
     ? Effect.succeed(defaultLimits)
     : Schema.decodeEffect(TreeTransferLimitsSchema)(limits).pipe(
-      Effect.mapError(() => new TransferError({ code: "InvalidArgument", field: "limits" }))
+      Effect.mapError(invalidOptions("limits"))
     )
 
 /** @ignore */

@@ -429,7 +429,10 @@ describe("TreeTransfer", () => {
 
         const error = yield* Effect.flip(Stream.runDrain(TreeTransfer.fromCaller(caller, "/", { limits })))
 
+        assert(error instanceof TreeTransfer.TransferError)
         assert.deepStrictEqual(failure(error), ["InvalidArgument", "limits"])
+        assert.isTrue(Schema.isSchemaError(error.cause))
+        assert.notProperty(error.toJSON(), "cause")
       }).pipe(Effect.provide(Testing.layer())))
   })
 
@@ -1573,6 +1576,8 @@ describe("Transfer fidelity", () => {
           if (error instanceof TreeTransfer.TransferError) {
             assert.strictEqual(error.code, "InvalidArgument")
             assert.strictEqual(error.field, "required")
+            assert.isTrue(Schema.isSchemaError(error.cause))
+            assert.notProperty(error.toJSON(), "cause")
           }
         }))
     }
