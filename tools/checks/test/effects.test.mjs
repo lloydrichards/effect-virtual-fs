@@ -188,26 +188,34 @@ export const typedTry = Effect.try({ try: mayThrow, catch: (cause) => new ReadFa
       "unsafe-effect-type-assertion:error"
     ]
 
+    const oxlintErrors = [...channelErrors, "typescript(no-explicit-any):error"].sort()
+
     const checks = [
-      native.map(({ code, filename, severity }) => ({
-        rule: code.replace(/^effecttsgo\((.+)\)$/, "$1"),
-        file: path.basename(filename),
-        severity
-      })),
-      standalone.map(({ name, file, severity }) => ({
-        rule: name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`),
-        file: path.basename(file),
-        severity
-      }))
+      [
+        native.map(({ code, filename, severity }) => ({
+          rule: code.replace(/^effecttsgo\((.+)\)$/, "$1"),
+          file: path.basename(filename),
+          severity
+        })),
+        oxlintErrors
+      ],
+      [
+        standalone.map(({ name, file, severity }) => ({
+          rule: name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`),
+          file: path.basename(file),
+          severity
+        })),
+        channelErrors
+      ]
     ]
 
-    for (const diagnostics of checks) {
+    for (const [diagnostics, expected] of checks) {
       const rulesIn = (file) =>
         diagnostics.filter((diagnostic) => diagnostic.file === file)
           .map(({ rule, severity }) => `${rule}:${severity}`)
           .sort()
 
-      expect(rulesIn("invalid.ts")).toEqual(channelErrors)
+      expect(rulesIn("invalid.ts")).toEqual(expected)
       expect(rulesIn("valid.ts")).toEqual([])
       expect(rulesIn("outside.ts")).toEqual(["experimental-api-usage:error"])
       expect(rulesIn("runtime.ts")).toEqual([

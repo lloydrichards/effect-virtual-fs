@@ -25,6 +25,8 @@ sources:
     title: Source import graph and package direction checks
   - resource: ../../tools/checks/consumers.mjs
     title: Packed consumer compiler checks
+  - resource: ../../tools/oxlint/coverage.json
+    title: Audit candidates and blocking areas by rule
   - resource: ../../tools/oxlint/boundary-audit.config.ts
     title: Opt-in boundary lint audit
   - resource: ../../tools/oxlint/test/run.mjs
@@ -41,7 +43,7 @@ sources:
     title: Custom rule provenance and local contract
   - resource: ../../packages/effect-preview/upstream/manifest.json
     title: Imported engine provenance
-generated: { by: codex/okf, at: "2026-12-28T01:36:00+01:00" }
+generated: { by: codex/okf, at: "2026-12-28T01:49:00+01:00" }
 ---
 
 # Repository validation policy
@@ -97,6 +99,11 @@ array seed and its receiver resolves to an array literal. Native lint covers acc
 measurements warrant it. A rewrite must preserve sparse slots, callback order, callback indexes and the input array passed to
 each callback. Use `Reflect.get` when the operation needs an explicit receiver, such as a proxy forwarding to an accessor.
 These transformations require code review and have no automatic fixes.
+
+Use `bun run lint:audit` to measure candidates across the included files. The coverage registry records full checks,
+area promotions and audit-only rules. Wrapped plugins also check changed lines outside promoted areas. Native rules
+such as explicit `any` and non-null assertions apply only to their promoted areas. Keep assertionless tests, sleeps and
+timeouts under review because Effect failures and runtime readiness probes can be meaningful test outcomes.
 
 Enabled Oxlint rules report errors. Root Oxlint rejects unused disable directives. Keep suppressions scoped to the rules
 that report a diagnostic on that code.
