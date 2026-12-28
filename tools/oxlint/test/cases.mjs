@@ -250,6 +250,10 @@ export const ruleCases = {
     ]
   },
 
+  "typescript/ban-ts-comment": {
+    valid: ["// @ts-expect-error -- consumers must reject this input\nwrong()"],
+    invalid: ["// @ts-ignore\nwrong()", "// @ts-nocheck\nwrong()", "// @ts-expect-error\nwrong()"]
+  },
   "typescript/no-explicit-any": {
     valid: ["const value: unknown = input"],
     invalid: ["const value: any = input"]
