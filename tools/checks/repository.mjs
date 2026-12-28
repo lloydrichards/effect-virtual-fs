@@ -286,3 +286,24 @@ if (import.meta.main) {
     } public entrypoints.`
   )
 }
+
+// Audit and enforcement share positive globs. New source layouts need an explicit owner.
+export const lintAreas = {
+  root: ["*.*"],
+  tooling: ["tools/**", "scripts/**"],
+  ...Object.fromEntries(
+    Object.keys(policies).flatMap((workspace) => {
+      const name = workspace.split("/")[1]
+
+      return [
+        [name, [workspace + "/src/**", workspace + "/app/**"]],
+        [
+          name + "-test",
+          ["test", "mounted", "compatibility", "contracts", "typetest"].map((dir) => workspace + "/" + dir + "/**")
+        ],
+        [name + "-bench", [workspace + "/benchmarks/**"]],
+        [name + "-tools", [workspace + "/*.*", workspace + "/scripts/**"]]
+      ]
+    })
+  )
+}

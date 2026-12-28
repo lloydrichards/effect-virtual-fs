@@ -10,6 +10,10 @@ sources:
     title: Pull request validation workflow
   - resource: ../../tools/checks/validate.mjs
     title: Shared local and CI validation sequence
+  - resource: ../../tools/checks/lint-audit.mjs
+    title: Full-file audit and area accounting
+  - resource: ../../tools/oxlint/coverage.json
+    title: Progressive rule coverage
   - resource: ../../tools/checks/lint-edit.mjs
     title: Changed-file Oxlint feedback after a Codex patch
   - resource: ../../.husky/pre-commit
@@ -38,7 +42,7 @@ sources:
   - id: sqlite-vm-gate
     resource: ../../packages/persistence/scripts/utm-vm-crash-gate.sh
     title: Local UTM guest OS hard-stop gate
-generated: { by: codex/okf, at: "2026-12-27T23:20:19+01:00" }
+generated: { by: codex/okf, at: "2026-12-28T01:32:00+01:00" }
 ---
 
 # Evidence and validation
@@ -99,6 +103,21 @@ Repository check implementations and their tests live under `tools/checks`. Lint
 and their runner live under `tools/oxlint`. Documentation checks and tests belong to the docs workspace. `scripts` retains
 operator tooling, not another validation entrypoint. Do not retain inline self-tests inside a check runner or create a new
 fixture directory when an existing consumer or contract suite owns that behavior.
+
+## Increase lint coverage
+
+After building, use `bun run lint:audit --json` to inspect full-file counts and locations for registered rules.
+`bun run lint:ratchet --rule typescript/no-explicit-any --area nfs` lists one scope. The audit includes tracked
+and non-ignored new files, skips the root lint exclusions and requires exactly one owner per input. Findings are
+informational. Invalid filters, missing files in the report and unexpected diagnostics fail the audit.
+
+Register default-option rules in the coverage file and exercise accepted and rejected cases in the custom lint suite.
+Use `"audit"` to measure, an array of area names to enforce whole files in clean areas, and `"all"` to finish.
+Wrapped rules also enforce changed lines outside promoted areas. Native rules only run in promoted areas during rollout.
+Compare a stack with `ANTI_SLOP_BASE=<parent-sha> bun run lint`. Without a base, local comparisons use HEAD.
+A missing diff triggers a full scan. Existing VFS overrides and preview generation ownership still apply.
+
+## Workspace qualification
 
 Applications whose build script only invoked `tsc --noEmit` use their type-check task instead. A build task produces actual
 artifacts. Scratchpad experiments remain type-checked, but an empty test registration does not count as a suite.

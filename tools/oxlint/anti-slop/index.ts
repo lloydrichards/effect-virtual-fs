@@ -1,4 +1,5 @@
 import { eslintCompatPlugin } from "@oxlint/plugins"
+import { withModes } from "./modes/wrap.ts"
 
 import { noChainedTypeAssertionsRule } from "./rules/no-chained-type-assertions.ts"
 import { noKnownValueWideningRule } from "./rules/no-known-value-widening.ts"
@@ -38,4 +39,4 @@ const antiSlopPlugin = eslintCompatPlugin({
   }
 })
 
-export default antiSlopPlugin
+export default withModes(antiSlopPlugin)

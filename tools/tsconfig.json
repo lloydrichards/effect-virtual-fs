@@ -1,6 +1,7 @@
 {
   "extends": "../packages/config-typescript/base.json",
   "compilerOptions": {
+    "types": ["node"],
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "lib": [

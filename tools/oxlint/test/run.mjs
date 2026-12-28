@@ -5,6 +5,7 @@ import path from "node:path"
 
 import policy from "../../../oxlint.config.ts"
 import boundaryAudit from "../boundary-audit.config.ts"
+import coverage from "../coverage.json" with { type: "json" }
 
 import { ruleCases } from "./cases.mjs"
 import { checkCustomLintIntegration } from "./integration.mjs"
@@ -13,19 +14,24 @@ const root = path.resolve(import.meta.dirname, "../../..")
 
 const oxlint = path.join(root, "node_modules/.bin/oxlint")
 
-const enabledRules = [
-  ...new Set(
-    [policy.rules, ...policy.overrides.map((override) => override.rules)].flatMap((rules) =>
-      Object.entries(rules).flatMap(([name, value]) => name.startsWith("anti-slop") && value !== "off" ? [name] : [])
-    )
-  )
-]
+const plugins = new Set(policy.jsPlugins.map(({ name }) => name))
 
-enabledRules.push(...Object.keys(boundaryAudit.rules))
+function customRules(config) {
+  return [
+    ...(config.extends ?? []).flatMap(customRules),
+    ...[config.rules, ...(config.overrides ?? []).map((override) => override.rules)].flatMap((rules) =>
+      Object.entries(rules ?? {}).flatMap(([name, value]) =>
+        plugins.has(name.split("/")[0]) && value !== "off" ? [name] : []
+      )
+    )
+  ]
+}
+
+const enabledRules = [...new Set([...customRules(policy), ...customRules(boundaryAudit), ...Object.keys(coverage)])]
 
 assert.deepEqual(
-  Object.keys(ruleCases).sort(),
-  enabledRules.sort(),
+  Object.keys(ruleCases).sort((a, b) => a.localeCompare(b)),
+  enabledRules.sort((a, b) => a.localeCompare(b)),
   "Every enabled custom rule needs accepted and rejected fixtures"
 )
 
@@ -53,6 +59,7 @@ try {
   for (const [rule, cases] of Object.entries(ruleCases)) {
     const config = {
       jsPlugins: policy.jsPlugins.map((plugin) => ({ ...plugin, specifier: path.resolve(root, plugin.specifier) })),
+      plugins: policy.plugins,
       categories: { correctness: "off" },
       rules: { [rule]: "error" }
     }
@@ -176,7 +183,7 @@ try {
     configPath,
     JSON.stringify({
       jsPlugins: policy.jsPlugins.map((plugin) => ({ ...plugin, specifier: path.resolve(root, plugin.specifier) })),
-      plugins: ["effecttsgo"],
+      plugins: policy.plugins,
       categories: { correctness: "off" },
       rules: {
         "effecttsgo/catch-all-tag-dispatch-to-catch-tag": "error",

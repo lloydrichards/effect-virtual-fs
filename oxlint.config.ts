@@ -3,6 +3,7 @@ import { defineConfig } from "oxlint"
 import compiler from "./packages/config-typescript/base.json" with { type: "json" }
 
 import { policies } from "./tools/checks/repository.mjs"
+import { ratchet } from "./tools/oxlint/ratchet.ts"
 
 const [languageService] = compiler.compilerOptions.plugins
 
@@ -120,7 +121,7 @@ export default defineConfig({
     "anti-slop/no-unknown-returns": "error",
     "anti-slop/no-unknown-type-aliases": "error",
     "anti-slop/no-unsafe-dictionary-type": "error",
-    "anti-slop/no-widen-then-assert": "error",
+    ...ratchet.rules,
     "anti-slop/require-readable-spacing": "error",
     "anti-slop/require-safety-comment-for-type-assertion": "error",
     "anti-slop-effect/no-manual-effect-error-tag": "error",
@@ -277,7 +278,8 @@ export default defineConfig({
         "effecttsgo/async-function": "off",
         "eslint/no-console": "off"
       }
-    }
+    },
+    ...ratchet.overrides
   ],
   "ignorePatterns": [
     "packages/effect-preview/src/**",

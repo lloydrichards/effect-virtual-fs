@@ -1,5 +1,9 @@
 # Bundle update log
 
+## 2026-12-28
+
+- Document [progressive lint enforcement](workflows/evidence-and-validation.md) by workspace and area.
+
 ## 2026-12-27
 
 - Update the [Code Mode example](architecture/codemode-example.md) to 2.6.7 and document how the guest handles type annotations.
