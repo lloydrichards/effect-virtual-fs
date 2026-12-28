@@ -5,6 +5,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { makeCoordinator } from "../src/workbench/coordinator.ts"
 import type { Command, View } from "../src/workbench/domain.ts"
+import { fileText } from "./fileText.ts"
 
 void test(
   "should emit and check both source files when a static import becomes require",
@@ -41,7 +42,7 @@ void test(
       ])
       assert.equal(state.build?.status, "success")
       assert.match(state.output.map((item) => item.text).join(""), /NEW/)
-      assert.match(state.files.find((file) => file.path === "/dist/format.js")!.text, /NEW/)
+      assert.match(fileText(state, "/dist/format.js"), /NEW/)
       state = yield* command("compile", [{
         path: "/src/format.ts",
         text: "export const summarize = (items: string[]): string => 42;\n"

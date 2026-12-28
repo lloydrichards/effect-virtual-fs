@@ -14,6 +14,8 @@
     "demo-overlay",
     "demo-overlay-test",
     "demo-r2-nfs",
+    "demo-typescript-workbench",
+    "demo-typescript-workbench-test",
     "demo-typescript-workbench-tools",
     "effect-preview-tools",
     "memory",

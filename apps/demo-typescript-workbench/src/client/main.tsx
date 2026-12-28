@@ -5,7 +5,11 @@ import "@fontsource-variable/jetbrains-mono/index.css"
 import { App } from "./App.tsx"
 import "./style.css"
 
-createRoot(document.getElementById("root")!).render(
+const root = document.getElementById("root")
+
+if (root === null) throw new Error("Missing workbench root element")
+
+createRoot(root).render(
   <RegistryProvider>
     <App />
   </RegistryProvider>

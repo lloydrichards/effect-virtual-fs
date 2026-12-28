@@ -8,6 +8,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { makeCoordinator } from "../src/workbench/coordinator.ts"
 import { type Command, type View, WorkbenchError } from "../src/workbench/domain.ts"
+import { fileText } from "./fileText.ts"
 
 void test("should keep local causes out of workbench RPC errors", () =>
   Effect.runPromise(Effect.gen(function*() {
@@ -62,8 +63,8 @@ void test("should recover from compiler and execution failures on mounted files"
     state = yield* command("compileRun", [{ path: "/src/index.ts", text: "while (true) {}\n" }])
     assert.match(state.notice, /Run stopped/)
     assert.equal(state.build, null)
-    assert.match(state.files.find((file) => file.path === "/src/format.ts")!.text, /CHANGED/)
-    assert.doesNotMatch(state.files.find((file) => file.path === "/src/index.ts")!.text, /while/)
+    assert.match(fileText(state, "/src/format.ts"), /CHANGED/)
+    assert.doesNotMatch(fileText(state, "/src/index.ts"), /while/)
     state = yield* command("compileRun", [{
       path: "/src/index.ts",
       text: "console.error(\"error channel\"); console.log(\"x\".repeat(40000));\n"
@@ -78,7 +79,7 @@ void test("should recover from compiler and execution failures on mounted files"
     }])
     assert.equal(state.runRevision, null)
     assert.match(state.output.map((item) => item.text).join(""), /EACCES/)
-    assert.match(state.files.find((file) => file.path === "/src/format.ts")!.text, /CHANGED/)
+    assert.match(fileText(state, "/src/format.ts"), /CHANGED/)
 
     state = yield* command("compileRun", [{
       path: "/src/index.ts",
@@ -104,6 +105,6 @@ void test("should recover from compiler and execution failures on mounted files"
     assert.ok(Exit.isFailure(interrupted))
     const refreshed = yield* command("view")
     assert.equal(refreshed.generation, state.generation)
-    assert.doesNotMatch(refreshed.files.find((file) => file.path === "/src/index.ts")!.text, /while/)
+    assert.doesNotMatch(fileText(refreshed, "/src/index.ts"), /while/)
   })))
 })
