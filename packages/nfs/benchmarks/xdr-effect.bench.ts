@@ -193,7 +193,9 @@ const controls = Effect.runSync(xdrControls)
 for (const prefix of ["words", "rpc", "write"]) {
   test(`${prefix}: equivalent codecs`, async ({ bench }) => {
     const group = cases.filter(([name]) => name.startsWith(`${prefix}/`))
-    const expected = group[0]![1]()
+    const [baseline] = group
+    assert.isDefined(baseline, `Missing XDR benchmark cases for ${prefix}`)
+    const expected = baseline[1]()
 
     for (const [, run] of group) assert.strictEqual(run(), expected)
 
