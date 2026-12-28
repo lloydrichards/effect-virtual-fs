@@ -522,12 +522,17 @@ const reviewBatch = Effect.fn("Jev.reviewBatch")(function*(
 ) {
   const results = yield* Effect.forEach(
     files,
-    (file) => Effect.result(review(file)),
+    (file) =>
+      review(file).pipe(
+        Effect.mapError((error) => ({ path: file.path, message: error.message })),
+        Effect.result
+      ),
     { concurrency: 2 }
   )
 
   const reports = Arr.getSuccesses(results)
-  const failures = Arr.map(Arr.getFailures(results), (error) => error.message)
+  const failed = Arr.getFailures(results)
+  const failures = Arr.map(failed, (error) => error.message)
 
   const incomplete = failures.length +
     Arr.filter(reports, (r) => r.unanswered.length > 0).length
@@ -539,6 +544,7 @@ const reviewBatch = Effect.fn("Jev.reviewBatch")(function*(
   return {
     reports,
     failures,
+    failedPaths: Arr.map(failed, (error) => error.path),
     incomplete,
     errors,
     nanoUsd: Num.sumAll(costs),
@@ -583,6 +589,7 @@ export const reviewAll = Effect.fn("Jev.reviewAll")(function*(
           batches: previous.batches + 1,
           reports: [...previous.reports, ...next.reports],
           failures: [...previous.failures, ...next.failures],
+          failedPaths: [...previous.failedPaths, ...next.failedPaths],
           incomplete: previous.incomplete + next.incomplete,
           errors: previous.errors || next.errors,
           nanoUsd: previous.nanoUsd + next.nanoUsd,
@@ -590,7 +597,9 @@ export const reviewAll = Effect.fn("Jev.reviewAll")(function*(
         }))
   )
 
-  const deferred = oversizedPaths.length + misses.length - audit.reports.length - audit.failures.length
+  // Batches consume a prefix of cache misses, including requests that failed.
+  const unsentPaths = Arr.map(Arr.drop(misses, audit.reports.length + audit.failures.length), (file) => file.path)
+  const deferred = oversizedPaths.length + unsentPaths.length
 
   const order = new Map(
     Arr.map(selected, (file, index) => [file.path, index] as const)
@@ -609,6 +618,7 @@ export const reviewAll = Effect.fn("Jev.reviewAll")(function*(
       Arr.some(hits, (hit) => Arr.some(hit.findings, (item) => item.severity === "error")),
     eligible: eligible.length,
     oversizedPaths,
+    unsentPaths,
     deferred,
     incomplete: audit.incomplete + deferred
   }

@@ -10,6 +10,10 @@ sources:
     title: Pull request validation workflow
   - resource: ../../tools/checks/validate.mjs
     title: Shared local and CI validation sequence
+  - resource: ../../tools/jev/README.md
+    title: JEV preview, data selection and opt-in billing
+  - resource: ../../.github/workflows/jev.yml
+    title: Optional semantic review of pull requests
   - resource: ../../tools/checks/lint-audit.mjs
     title: Full-file audit and area accounting
   - resource: ../../tools/oxlint/coverage.json
@@ -42,7 +46,7 @@ sources:
   - id: sqlite-vm-gate
     resource: ../../packages/persistence/scripts/utm-vm-crash-gate.sh
     title: Local UTM guest OS hard-stop gate
-generated: { by: codex/okf, at: "2026-12-28T01:36:00+01:00" }
+generated: { by: codex/okf, at: "2026-12-28T01:40:00+01:00" }
 ---
 
 # Evidence and validation
@@ -120,6 +124,13 @@ Use `"audit"` to measure, an array of area names to enforce whole files in clean
 Wrapped rules also enforce changed lines outside promoted areas. Native rules only run in promoted areas during rollout.
 Compare a stack with `ANTI_SLOP_BASE=<parent-sha> bun run lint`. Without a base, local comparisons use HEAD.
 A missing diff triggers a full scan. Existing VFS overrides and preview generation ownership still apply.
+
+## Semantic review
+
+`bun run check:jev` runs the type checker and offline JEV tests during tooling validation. `bun run lint:jev`
+previews the eligible source locally. A live review sends complete selected files including comments to OpenAI and
+incurs charges. Keep it advisory and separate from validation. Automatic paid review requires explicit repository opt-in.
+Check the reported coverage, including deferred files, before interpreting a clean review.
 
 ## Workspace qualification
 
