@@ -96,12 +96,14 @@ describe("live image store service", () => {
           const handle = yield* caller.open("/file", { access: "readWrite", create: "exclusive" })
           yield* handle.write(new Uint8Array([1]))
           yield* caller.unlink("/file")
-          assert.strictEqual(readLines(image!).length, 3)
+          assert.isDefined(image)
+          assert.strictEqual(readLines(image).length, 3)
 
           const before = commits
           yield* handle.close
           assert.strictEqual(commits, before + 1)
-          assert.strictEqual(readLines(image!).length, 2)
+          assert.isDefined(image)
+          assert.strictEqual(readLines(image).length, 2)
         }))
 
         yield* Effect.scoped(Effect.gen(function*() {
@@ -1323,8 +1325,9 @@ describe("registry", () => {
               fixture.layer(key).pipe(Layer.tap(() =>
                 Effect.addFinalizer(() =>
                   Effect.gen(function*() {
+                    assert.isDefined(volume)
                     assert.strictEqual(
-                      (yield* Effect.flip(volume!.snapshot).pipe(Effect.orDie)).code,
+                      (yield* Effect.flip(volume.snapshot).pipe(Effect.orDie)).code,
                       "VolumeUnavailable"
                     )
                     shutdownObserved = true
@@ -1397,24 +1400,33 @@ describe("storage images", () => {
 
   const LIMITS = { maxEntries: 50, maxBytes: ByteSize.kilobytes(8), maxPathBytes: ByteSize.bytes(64) }
 
-  // Every image a volume opened from `initial` commits, newest last.
   const committing = Effect.fnUntraced(function*(initial: Uint8Array) {
-    const images = [initial]
+    let latest: Uint8Array | undefined
 
     const session = yield* LiveVolume.openImage(initial, BOUND, (bytes) =>
       Effect.sync(() => {
-        images.push(new Uint8Array(bytes))
+        latest = new Uint8Array(bytes)
 
         return "committed" as const
       }))
 
-    return { session, images }
+    const lastCommit = () => {
+      assert.isDefined(latest, "Expected a committed image")
+
+      return latest
+    }
+
+    return { session, initial, lastCommit }
   })
 
   const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes)
 
-  const runtimeFields = (image: Uint8Array): { readonly epoch: string; readonly keySecret: string } =>
-    JSON.parse(text(image).split("\n")[0]!).runtime
+  const runtimeFields = (image: Uint8Array): { readonly epoch: string; readonly keySecret: string } => {
+    const [header] = text(image).split("\n", 1)
+    assert.isDefined(header)
+
+    return JSON.parse(header).runtime
+  }
 
   const edited = (image: Uint8Array, from: string, to: string) => {
     const source = text(image)
@@ -1575,7 +1587,7 @@ describe("storage images", () => {
         "restores raw names, hard links, symbolic links and modes from committed bytes",
         () =>
           Effect.scoped(Effect.gen(function*() {
-            const { session, images } = yield* committing(yield* LiveVolume.prepareEmptyImage(LIMITS))
+            const { session, lastCommit } = yield* committing(yield* LiveVolume.prepareEmptyImage(LIMITS))
             const caller = yield* session.volume.caller()
             const raw = yield* Vfs.pathFromBytes(new Uint8Array([47, 0xff]))
             yield* caller.mkdir("/d")
@@ -1585,7 +1597,7 @@ describe("storage images", () => {
             yield* caller.rename("/d/f", "/d/g")
             yield* caller.chmod("/d", 0o700)
 
-            const image = images.at(-1)!
+            const image = lastCommit()
 
             const reopened = yield* open(image)
             const reader = yield* reopened.volume.caller()
@@ -1670,13 +1682,13 @@ describe("storage images", () => {
     it.layer(BunCrypto.layer)((it) => {
       it.effect("resolves a reference key issued before the image committed after reopening", () =>
         Effect.gen(function*() {
-          const { session, images } = yield* committing(yield* LiveVolume.prepareEmptyImage(LIMITS))
+          const { session, lastCommit } = yield* committing(yield* LiveVolume.prepareEmptyImage(LIMITS))
           const caller = yield* session.volume.caller()
           const key = yield* session.volume.referenceKey(yield* caller.root)
           yield* caller.mkdir("/d")
           yield* session.shutdown
 
-          const reopened = yield* open(images.at(-1)!)
+          const reopened = yield* open(lastCommit())
           const reader = yield* reopened.volume.caller()
           assert.strictEqual(yield* reopened.volume.resolveReferenceKey(key), yield* reader.root)
           assert.strictEqual((yield* reader.stat("/d")).kind, "directory")
@@ -1689,10 +1701,10 @@ describe("storage images", () => {
         "should reject malformed runtime secrets when decoding a committed image",
         () =>
           Effect.gen(function*() {
-            const { session, images } = yield* committing(yield* LiveVolume.prepareEmptyImage(LIMITS))
+            const { session, initial, lastCommit } = yield* committing(yield* LiveVolume.prepareEmptyImage(LIMITS))
             yield* (yield* session.volume.caller()).mkdir("/d")
-            const committed = images.at(-1)!
-            const { epoch, keySecret } = runtimeFields(images[0]!)
+            const committed = lastCommit()
+            const { epoch, keySecret } = runtimeFields(initial)
 
             for (const [field, value] of [["epoch", epoch], ["keySecret", keySecret]] as const) {
               assert.deepStrictEqual(
@@ -1712,13 +1724,13 @@ describe("storage images", () => {
         "should reclaim unlinked files but reject unlinked symlinks when reopening an image",
         () =>
           Effect.scoped(Effect.gen(function*() {
-            const { session, images } = yield* committing(yield* LiveVolume.prepareEmptyImage(LIMITS))
+            const { session, lastCommit } = yield* committing(yield* LiveVolume.prepareEmptyImage(LIMITS))
             const caller = yield* session.volume.caller()
             yield* caller.symlink("target", "/s")
             const held = yield* caller.open("/f", { access: "write", create: "exclusive" })
             yield* held.write(new Uint8Array([7]))
             yield* caller.unlink("/f")
-            const image = images.at(-1)!
+            const image = lastCommit()
 
             const reopened = yield* open(image)
             assert.strictEqual((yield* reopened.volume.usage).usedBytes, 6n)
@@ -1740,11 +1752,11 @@ describe("storage images", () => {
     it.layer(BunCrypto.layer)((it) => {
       it.effect("should reject a stored path when it exceeds the volume path limit", () =>
         Effect.gen(function*() {
-          const { session, images } = yield* committing(yield* LiveVolume.prepareEmptyImage(LIMITS))
+          const { session, lastCommit } = yield* committing(yield* LiveVolume.prepareEmptyImage(LIMITS))
           const caller = yield* session.volume.caller()
           yield* caller.mkdir("/abc")
           yield* caller.writeFile("/abc/de", new Uint8Array(), { access: "write", create: "exclusive" })
-          const image = images.at(-1)!
+          const image = lastCommit()
 
           // "/abc/de" is seven bytes; the tightest limit that holds it is seven.
           const reopened = yield* open(edited(image, "\"maxPathBytes\":\"64\"", "\"maxPathBytes\":\"7\""))
