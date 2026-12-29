@@ -14,7 +14,7 @@ import * as Scope from "effect/Scope"
 import * as Semaphore from "effect/Semaphore"
 import type * as Types from "effect/Types"
 import { InvalidFilehandleError, InvalidNameError, type NfsExport, validateName } from "./export.js"
-import { type LockRange, lockRange, MAX_OFFSET, overlaps } from "./lockRanges.js"
+import { type LockRange, lockRange, lockRangeBetween, overlaps } from "./lockRanges.js"
 import { type CompoundCall, type Connection, RpcPolicyDenied } from "./rpc.js"
 import {
   type DecodeLimits,
@@ -725,12 +725,12 @@ const replaceLockRange = (held: ReadonlyArray<HeldRange>, range: LockRange, type
     }
 
     if (entry.range.offset < range.offset) {
-      next.push({ range: lockRange(entry.range.offset, range.offset - entry.range.offset)!, type: entry.type })
+      next.push({ range: lockRangeBetween(entry.range.offset, range.offset), type: entry.type })
     }
 
     if (entry.range.end > range.end) {
       next.push({
-        range: lockRange(range.end, entry.range.end === MAX_OFFSET + 1n ? MAX_OFFSET : entry.range.end - range.end)!,
+        range: lockRangeBetween(range.end, entry.range.end),
         type: entry.type
       })
     }
@@ -746,10 +746,7 @@ const replaceLockRange = (held: ReadonlyArray<HeldRange>, range: LockRange, type
 
     if (last !== undefined && last.type === entry.type && last.range.end === entry.range.offset) {
       merged[merged.length - 1] = {
-        range: lockRange(
-          last.range.offset,
-          entry.range.end === MAX_OFFSET + 1n ? MAX_OFFSET : entry.range.end - last.range.offset
-        )!,
+        range: lockRangeBetween(last.range.offset, entry.range.end),
         type: last.type
       }
     } else merged.push(entry)
@@ -2808,11 +2805,11 @@ export const makeNfs4Handler = (
             }
 
             // Section 15.2 allows only NFS4ERR_NOTSUPP for the NFSv4.0 operations.
-            if (mustNotImplementOperations.has(firstCode!)) {
-              return encodeCompound(options.limits, parsed.tag, [{ code: firstCode!, status: Status.NOTSUPP }])
+            if (mustNotImplementOperations.has(first.code)) {
+              return encodeCompound(options.limits, parsed.tag, [{ code: first.code, status: Status.NOTSUPP }])
             }
 
-            return encodeCompound(options.limits, parsed.tag, [{ code: firstCode!, status: Status.OP_NOT_IN_SESSION }])
+            return encodeCompound(options.limits, parsed.tag, [{ code: first.code, status: Status.OP_NOT_IN_SESSION }])
           }
 
           if (first?.kind === "Sequence") {
@@ -2869,19 +2866,17 @@ export const makeNfs4Handler = (
               return encodeCompound(options.limits, parsed.tag, [{ code: Operation.SEQUENCE, status }])
             }
 
-            for (let index = 0; index < parsed.operations.length; index++) {
-              const operation = parsed.operations[index]!
-              let result: ResultPart
-
+            for (const [index, operation] of parsed.operations.entries()) {
               // Operations remain interruptible while waiting on the export. Their own commit
               // boundaries protect state changes; the consumed slot prevents rerunning them.
-              result = yield* restore(execute(operation)).pipe(
+              const result: ResultPart = yield* restore(execute(operation)).pipe(
                 Effect.catchTag("XdrEncodeError", (error) =>
                   Effect.succeed({
                     code: operation.code,
                     status: error.reason === "output-limit" ? Status.REP_TOO_BIG : Status.SERVERFAULT
                   }))
               )
+
               parts.push(result)
 
               if (index === 0 && mayChangeState && activeSlot !== undefined && result.status === Status.OK) {
@@ -2950,7 +2945,9 @@ export const makeNfs4Handler = (
               activeSlot.retainedBytes = retainedBytes
               replayBytes = addBytes(replayBytes, retainedBytes)
             } else if (activeSlot !== undefined) {
-              const sequencePart = parts[0]!
+              const sequencePart = parts[0]
+
+              if (sequencePart === undefined) return yield* rejectAfterExecution(Status.SERVERFAULT)
               const second = parsed.operations[1]
 
               const replay = yield* (second === undefined
@@ -3518,15 +3515,15 @@ export const makeNfs4Handler = (
                   // it happens before the slot and size checks that may still reject this request.
                   associate(session, call.connection, CHANNEL_FORE)
 
-                  if (value.slot >= session.slots.length) {
+                  const slot = session.slots[value.slot]
+
+                  if (slot === undefined) {
                     return Effect.succeed({ code: operation.code, status: Status.BADSLOT })
                   }
 
                   if (value.highest >= session.slots.length) {
                     return Effect.succeed({ code: operation.code, status: Status.BAD_HIGH_SLOT })
                   }
-
-                  const slot = session.slots[value.slot]!
 
                   if ((call.requestBytes ?? call.arguments.length) > session.fore.maxRequest) {
                     return Effect.succeed({ code: operation.code, status: Status.REQ_TOO_BIG })
@@ -4984,13 +4981,11 @@ export const makeNfs4Handler = (
                         ownerStates.push(lock)
                       }
 
+                      const ownNext = replaceLockRange(lock.ranges, range, WRITE_LOCK_TYPES.has(value.lockType) ? 2 : 1)
+
                       const updates = ownerStates.map((state) => ({
                         state,
-                        next: replaceLockRange(
-                          state.ranges,
-                          range,
-                          state === lock ? (WRITE_LOCK_TYPES.has(value.lockType) ? 2 : 1) : undefined
-                        )
+                        next: state === lock ? ownNext : replaceLockRange(state.ranges, range)
                       }))
 
                       const nextCount = updates.reduce(
@@ -5004,14 +4999,13 @@ export const makeNfs4Handler = (
 
                       if (created) lockStates.set(stateIdKey(lock.id), lock)
 
-                      const ownNext = updates.find((update) => update.state === lock)!.next
-
                       const changed = lock.ranges.length !== ownNext.length ||
-                        lock.ranges.some((entry, index) =>
-                          entry.range.offset !== ownNext[index]!.range.offset ||
-                          entry.range.end !== ownNext[index]!.range.end ||
-                          entry.type !== ownNext[index]!.type
-                        )
+                        lock.ranges.some((entry, index) => {
+                          const next = ownNext[index]
+
+                          return next === undefined || entry.range.offset !== next.range.offset ||
+                            entry.range.end !== next.range.end || entry.type !== next.type
+                        })
 
                       lockCount = nextCount
 
@@ -5597,13 +5591,15 @@ export const makeNfs4Handler = (
      * Takes the next free backchannel slot. Section 2.10.6.1 requires slot state even for
      * callbacks, so a slot in flight is never reused for a second concurrent callback.
      */
-    const takeCallbackSlot = (back: BackChannel): number | undefined => {
-      const index = back.slots.findIndex((slot) => !slot.busy)
+    const takeCallbackSlot = (back: BackChannel) => {
+      for (const [index, slot] of back.slots.entries()) {
+        if (slot.busy) continue
+        slot.busy = true
 
-      if (index < 0) return undefined
-      back.slots[index]!.busy = true
+        return { index, slot }
+      }
 
-      return index
+      return undefined
     }
 
     const probe = (session: SessionState): Effect.Effect<boolean> =>
@@ -5615,9 +5611,9 @@ export const makeNfs4Handler = (
         // The verdict is only published if the path has not been re-armed meanwhile, so a slow
         // probe cannot overwrite a newer one's result.
         const arming = back.arming
-        const slot = takeCallbackSlot(back)
+        const available = takeCallbackSlot(back)
 
-        if (slot === undefined) {
+        if (available === undefined) {
           // Every slot is in flight. This probe never ran, so it must not consume the arming:
           // otherwise a re-armed path would be left untested forever.
           back.probed = false
@@ -5628,7 +5624,8 @@ export const makeNfs4Handler = (
         // Section 2.10.6.1.3: the slot's sequence ID advances only when the callback is
         // answered NFS4_OK. Advancing it on a timeout would leave the client expecting the
         // previous value and answering the next callback NFS4ERR_SEQ_MISORDERED forever.
-        const sequence = nextSequenceId(back.slots[slot]!.sequence)
+        const { index, slot } = available
+        const sequence = nextSequenceId(slot.sequence)
 
         // Section 20.9.3: csa_highest_slotid is the highest slot the server will use.
         // Section 18.46.3 has SEQUENCE report an unusable callback path. The slot is released
@@ -5636,7 +5633,7 @@ export const makeNfs4Handler = (
         const accepted = yield* Effect.ensuring(
           Effect.gen(function*() {
             const encodedBody = yield* Effect.result(
-              encodeCallbackSequence(session.id, sequence, slot, back.slots.length - 1, options.limits)
+              encodeCallbackSequence(session.id, sequence, index, back.slots.length - 1, options.limits)
             )
 
             if (Result.isFailure(encodedBody)) return false
@@ -5645,11 +5642,11 @@ export const makeNfs4Handler = (
               session,
               CB_COMPOUND_PROCEDURE,
               encodedBody.success,
-              (reply) => callbackAccepted(reply, options.limits, session.id, slot, sequence)
+              (reply) => callbackAccepted(reply, options.limits, session.id, index, sequence)
             )
           }),
           Effect.sync(() => {
-            back.slots[slot]!.busy = false
+            slot.busy = false
           })
         )
 
@@ -5659,7 +5656,7 @@ export const makeNfs4Handler = (
 
         back.healthy = accepted
 
-        if (accepted) back.slots[slot]!.sequence = sequence
+        if (accepted) slot.sequence = sequence
 
         return accepted
       })
