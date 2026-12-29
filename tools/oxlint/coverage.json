@@ -17,6 +17,7 @@
     "demo-typescript-workbench",
     "demo-typescript-workbench-test",
     "demo-typescript-workbench-tools",
+    "docs",
     "docs-test",
     "docs-tools",
     "effect-preview-tools",
