@@ -4,6 +4,7 @@ import * as RegExp from "effect/RegExp"
 import * as Schema from "effect/Schema"
 import type { CountResult, LineResult } from "../Search.js"
 import type { Snapshot } from "../Snapshot.js"
+import { byteAt } from "./bytes.js"
 import * as Glob from "./glob.js"
 import * as Visitor from "./search.js"
 import {
@@ -43,7 +44,7 @@ const classify = Effect.fnUntraced(function*(data: Uint8Array) {
       checkpoint = index + stepBytes
     }
 
-    const first = data[index]!
+    const first = byteAt(data, index)
 
     if (first === 0) binary = true
 
@@ -55,7 +56,7 @@ const classify = Effect.fnUntraced(function*(data: Uint8Array) {
     const width = scalarWidth(first)
 
     if (first < 0xc2 || first > 0xf4 || index + width > data.length) return "invalid"
-    const second = data[index + 1]!
+    const second = byteAt(data, index + 1)
 
     if (second < 0x80 || second > 0xbf) return "invalid"
 
@@ -64,7 +65,7 @@ const classify = Effect.fnUntraced(function*(data: Uint8Array) {
     if (first === 0xf0 && second < 0x90 || first === 0xf4 && second > 0x8f) return "invalid"
 
     for (let offset = 2; offset < width; offset++) {
-      const byte = data[index + offset]!
+      const byte = byteAt(data, index + offset)
 
       if (byte < 0x80 || byte > 0xbf) return "invalid"
     }
@@ -88,7 +89,7 @@ const offsets = Effect.fnUntraced(function*(data: Uint8Array, start: number, mat
     }
 
     if (units === matchStart) rangeStart = index
-    const width = scalarWidth(data[index]!)
+    const width = scalarWidth(byteAt(data, index))
     units += width === 4 ? 2 : 1
     index += width
   }
@@ -118,8 +119,10 @@ export const evaluate = Effect.fnUntraced(function*<M extends Mode>(snapshot: Sn
   let sourceCheckpoint = stepBytes
 
   // Count source bytes before constructing a regex or an escaped literal source.
-  for (let index = 0; index < source.length;) {
-    const scalar = source.codePointAt(index)!
+  for (let index = 0;;) {
+    const scalar = source.codePointAt(index)
+
+    if (scalar === undefined) break
     sourceBytes += scalar < 0x80 ? 1n : scalar < 0x800 ? 2n : scalar < 0x10000 ? 3n : 4n
 
     if (sourceBytes > limits.maxPatternBytes) {
@@ -254,17 +257,16 @@ export const evaluate = Effect.fnUntraced(function*<M extends Mode>(snapshot: Sn
       cursor.lineNumber++
       const line = decoder.decode(cursor.data.subarray(start, end))
       meter.work.lineEvaluations++
-      const match = mode === "lines" ? pattern.exec(line) : undefined
-      const matched = mode === "lines" ? match !== null : pattern.test(line)
+      const match = mode === "lines" ? pattern.exec(line) : pattern.test(line)
       // Regex calls themselves are synchronous; only owned work is interruptible.
       yield* Effect.yieldNow
 
-      if (!matched) continue
+      if (!match) continue
       cursor.count++
 
       if (mode === "countLines") continue
 
-      if (mode === "files") {
+      if (match === true) {
         yield* reserve(BigInt(cursor.entry.pathBytes), cursor.entry.path)
         current = undefined
 
@@ -272,12 +274,12 @@ export const evaluate = Effect.fnUntraced(function*<M extends Mode>(snapshot: Sn
         return cursor.entry.path as ContentRows[M]
       }
 
-      const range = yield* offsets(cursor.data, start, match!.index, match!.index + match![0].length)
+      const range = yield* offsets(cursor.data, start, match.index, match.index + match[0].length)
       let excerptEnd = range.start
       checkpoint = excerptEnd + stepBytes
 
       while (excerptEnd < end) {
-        const width = scalarWidth(cursor.data[excerptEnd]!)
+        const width = scalarWidth(byteAt(cursor.data, excerptEnd))
 
         if (BigInt(excerptEnd + width - range.start) > limits.maxExcerptBytes) break
         excerptEnd += width

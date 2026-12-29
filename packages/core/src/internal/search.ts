@@ -1,4 +1,6 @@
+import * as Arr from "effect/Array"
 import * as Effect from "effect/Effect"
+import * as HashMap from "effect/HashMap"
 import * as Option from "effect/Option"
 import { decodeOption } from "../BytePath.js"
 import type { Snapshot } from "../Snapshot.js"
@@ -14,7 +16,7 @@ const fsFailure = Errors.fsFailure
 
 const nameBytes = Paths.nameBytes
 
-const { byEntryName, getNode } = State
+const { byEntryName } = State
 
 type Directory = State.Directory
 
@@ -98,7 +100,7 @@ export const makeVisitor = Effect.fnUntraced(function*(
 
       if (frame === undefined) return undefined
 
-      const [hex, ino] = frame.children[frame.index++]!
+      const [hex, ino] = Arr.getUnsafe(frame.children, frame.index++)
       pending--
       meter.work.entries++
 
@@ -116,7 +118,7 @@ export const makeVisitor = Effect.fnUntraced(function*(
         return yield* new BudgetExceeded({ limit: "maxPathBytes", path: frame.path })
       }
 
-      const child = getNode(value, ino)!
+      const child = HashMap.getUnsafe(value.inodes, ino)
       const name = decodeOption(nameBytes(hex))
 
       if (Option.isNone(name)) {
