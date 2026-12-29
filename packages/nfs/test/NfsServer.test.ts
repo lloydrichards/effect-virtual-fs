@@ -4926,7 +4926,12 @@ describe("Session replay over TCP", () => {
                 yield* writer.write(Xdr.uint32, 0)
                 yield* writer.write(Xdr.uint32, 0)
               })])
-          )
+          ).pipe(Effect.map((reply) => {
+            assert.strictEqual(reply.operations.length, 1)
+            assert.strictEqual(operationAt(reply, 0, Operation.EXCHANGE_ID).status, reply.status)
+
+            return reply
+          }))
 
         const createSession = (credentials: Credentials, clientid: bigint, sequenceId: number) =>
           run(
