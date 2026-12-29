@@ -28,6 +28,7 @@
     "memory-tools",
     "nfs-bench",
     "nfs-preview",
+    "nfs-test",
     "node",
     "node-bench",
     "node-test",
