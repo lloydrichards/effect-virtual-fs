@@ -43,19 +43,24 @@ const collect = async (workspace: Workspace): Promise<Array<Example>> => {
 
       for (const match of content.matchAll(/^\{\/\* checked-example \*\/\}\s*$/gm)) {
         const line = content.slice(0, match.index).split("\n").length
-        const following = content.slice(match.index + match[0].length).split(marker, 1)[0]!
+        const start = match.index + match[0].length
+        const end = content.indexOf(marker, start)
+        const following = content.slice(start, end === -1 ? undefined : end)
         const fences = following.matchAll(/^```(\w*)[ \t]*\r?\n([\s\S]*?)^```[ \t]*\r?$/gm)
         const [code, output] = [...fences].slice(0, 2)
 
-        if (!code || following.slice(0, code.index).trim() !== "" || code[1] !== "ts" || output?.[1] !== "text") {
+        if (
+          !code || following.slice(0, code.index).trim() !== "" || code[1] !== "ts" || output?.[1] !== "text" ||
+          code[2] === undefined || output[2] === undefined
+        ) {
           throw new Error(`${source}:${line}: a checked example needs a TypeScript block followed by its text output`)
         }
 
         examples.push({
           name: `guide-${examples.length}`,
           source: `${source}:${line}`,
-          body: code[2]!,
-          expected: output[2]!
+          body: code[2],
+          expected: output[2]
         })
       }
     }
