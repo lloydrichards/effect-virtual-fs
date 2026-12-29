@@ -99,7 +99,7 @@ export const pgProxy = (
             const first = startup
             startup = false
             requests = requests.then(async () => {
-              const tag = first ? "startup" : String.fromCharCode(packet[0]!)
+              const tag = first ? "startup" : String.fromCharCode(packet.readUInt8(0))
 
               if (first) {
                 await Effect.runPromiseExit(onStartup, { signal: controller.signal })

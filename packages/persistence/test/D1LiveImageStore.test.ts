@@ -250,12 +250,12 @@ describe.skipIf(process.env["VFS_D1_TEST"] !== "1")("D1 integration", () => {
           "trigger",
           "CREATE TRIGGER change_image AFTER INSERT ON effect_vfs_live_images BEGIN UPDATE effect_vfs_live_images SET digest = 'invalid'; END"
         ]
-      ]
+      ] satisfies Array<[string, string]>
     ) {
       it.effect(`refuses ${name} without repairing the schema`, () =>
         Effect.gen(function*() {
           const f = yield* d1Fixture
-          yield* Effect.promise(() => f.db.prepare(statement!).run())
+          yield* Effect.promise(() => f.db.prepare(statement).run())
           const error = yield* Effect.flip(f.open())
           assert.strictEqual(error.code, "IncompatibleStore")
         }))

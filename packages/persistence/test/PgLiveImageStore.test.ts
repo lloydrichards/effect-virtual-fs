@@ -76,7 +76,7 @@ const fixture = Effect.gen(function*() {
 
   let corruptReceipt: "mismatch" | "decode" | undefined
 
-  const proxy = yield* pgProxy(url!, phase, (packet) => {
+  const proxy = yield* pgProxy(Redacted.value(connection.url), phase, (packet) => {
     if (corruptReceipt === undefined) return packet
     const decoding = corruptReceipt === "decode"
     corruptReceipt = undefined
@@ -312,7 +312,7 @@ describe.skipIf(url === undefined)("PostgreSQL integration", () => {
         const entered = yield* Deferred.make<void>()
 
         const proxy = yield* pgProxy(
-          url!,
+          Redacted.value(connection.url),
           () => Effect.void,
           undefined,
           Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never))
@@ -460,12 +460,12 @@ describe.skipIf(url === undefined)("PostgreSQL integration", () => {
           "ALTER TABLE public.effect_vfs_live_images ADD COLUMN extra text",
           "ALTER TABLE public.effect_vfs_live_images DROP COLUMN extra"
         ]
-      ]
+      ] satisfies Array<[string, string, string]>
     ) {
       it.effect(`refuses ${name} without silently changing the schema`, () =>
         Effect.gen(function*() {
           const admin = yield* makeClient(connection).pipe(Effect.provide(Reactivity.layer))
-          yield* admin.unsafe(change!)
+          yield* admin.unsafe(change)
           yield* Effect.gen(function*() {
             const scope = yield* Scope.make()
             yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void))
@@ -479,7 +479,7 @@ describe.skipIf(url === undefined)("PostgreSQL integration", () => {
 
             if (Predicate.isTagged(error, "SqlError")) return yield* Effect.die(error)
             assert.strictEqual(error.code, "IncompatibleStore")
-          }).pipe(Effect.ensuring(admin.unsafe(restore!).pipe(Effect.orDie)))
+          }).pipe(Effect.ensuring(admin.unsafe(restore).pipe(Effect.orDie)))
         }))
     }
 
