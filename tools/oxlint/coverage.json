@@ -17,6 +17,7 @@
     "demo-typescript-workbench",
     "demo-typescript-workbench-test",
     "demo-typescript-workbench-tools",
+    "docs-tools",
     "effect-preview-tools",
     "memory",
     "memory-test",

@@ -175,7 +175,9 @@ export const checkPublicSource = (
     // Re-exports inherit documentation from their defining public module.
     for (const doc of docs) {
       for (const match of doc.getText().matchAll(/\{@link(?:code|plain)?\s+([^\s|}]+)/g)) {
-        const target = match[1]!
+        const target = match[1]
+
+        if (target === undefined) throw new Error(`${location}: missing documentation link target`)
 
         if (/^https?:\/\//.test(target)) {
           if (!URL.canParse(target)) failures.push(`${location}: invalid documentation URL ${target}`)

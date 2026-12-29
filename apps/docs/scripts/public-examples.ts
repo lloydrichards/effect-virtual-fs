@@ -26,7 +26,11 @@ export const collectPublicExamples = (text: string, filename: string): Array<Pub
         throw new Error(`${filename}:${example.line}: @example needs a fenced TypeScript block`)
       }
 
-      for (const block of blocks) examples.push({ body: block[1]!, line: example.line })
+      for (const [, body] of blocks) {
+        if (body === undefined) throw new Error(`${filename}:${example.line}: missing example body`)
+        examples.push({ body, line: example.line })
+      }
+
       example = undefined
     }
 
