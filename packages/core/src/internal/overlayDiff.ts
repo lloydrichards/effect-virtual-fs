@@ -120,9 +120,9 @@ export const compareOverlay = (
     const removed = Arr.filter(beforeEntries, ([pathKey]) => !afterEntries.has(pathKey)).map(([, entry]) => entry)
     const added = Arr.filter(afterEntries, ([pathKey]) => !beforeEntries.has(pathKey)).map(([, entry]) => entry)
 
-    if (removed.length !== 1 || added.length !== 1) continue
-    const before = removed[0]!
-    const after = added[0]!
+    if (!Predicate.isTupleOf(removed, 1) || !Predicate.isTupleOf(added, 1)) continue
+    const [before] = removed
+    const [after] = added
     renameSources.add(key(before.path))
     renameTargets.add(key(after.path))
     changes.push(RawOverlayChange.Renamed({

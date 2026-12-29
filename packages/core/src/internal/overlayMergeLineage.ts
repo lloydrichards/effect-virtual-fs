@@ -1,5 +1,6 @@
 import * as ByteSize from "effect/ByteSize"
 import * as Effect from "effect/Effect"
+import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
 import type { Snapshot } from "../Snapshot.js"
 import { VfsError } from "../VfsError.js"
@@ -92,8 +93,9 @@ export const prepareCapture = Effect.fnUntraced(function*(
 export type PreparedCapture = Effect.Success<ReturnType<typeof prepareCapture>>
 
 const nameOf = (state: VolumeState, link: State.Link) => {
-  const components = [Paths.nameBytes(link.name)]
-  let bytes = components[0]!.length + 1
+  const leaf = Paths.nameBytes(link.name)
+  const components = [leaf]
+  let bytes = leaf.length + 1
   let parent = getNode(state, link.parent)
 
   while (parent?.kind === "directory" && parent.ino !== State.ROOT_INO) {
@@ -106,8 +108,7 @@ const nameOf = (state: VolumeState, link: State.Link) => {
   const result = new Uint8Array(bytes)
   let offset = 0
 
-  for (let index = components.length - 1; index >= 0; index--) {
-    const component = components[index]!
+  for (const component of components.reverse()) {
     result[offset++] = Paths.SLASH_BYTE
     result.set(component, offset)
     offset += component.length
@@ -117,8 +118,11 @@ const nameOf = (state: VolumeState, link: State.Link) => {
 }
 
 const firstMissingLink = (links: ReadonlyArray<State.Link>, other: ReadonlyArray<State.Link>) => {
-  if (links.length === 1 && other.length === 1) {
-    return links[0]!.parent === other[0]!.parent && links[0]!.name === other[0]!.name ? undefined : links[0]
+  if (Predicate.isTupleOf(links, 1) && Predicate.isTupleOf(other, 1)) {
+    const [link] = links
+    const [peer] = other
+
+    return link.parent === peer.parent && link.name === peer.name ? undefined : link
   }
 
   const keys = new Set(other.map(({ parent, name }) => `${parent}:${name}`))
@@ -144,7 +148,12 @@ export const collectGroups = Effect.fnUntraced(function*(
       if (scanned++ % State.WALK_YIELD_INTERVAL === 0) yield* Effect.yieldNow
 
       if (ino === State.ROOT_INO) continue
-      const before = getNode(original, ino)!
+      const before = getNode(original, ino)
+
+      if (before === undefined) {
+        return yield* imageFailure(OVERLAY_OPERATION, "InvalidStructure", { field: "renameSource" })
+      }
+
       const after = getNode(state, ino)
 
       if (after === undefined) continue
@@ -223,11 +232,11 @@ export const localNodes = (
 ): Result.Result<LocalNodes, VfsError> => {
   const destination = group[side]
   const atSource = lookupNode(capture.state, group.source)
-  const base = lookupNode(capture.original, group.source)!
+  const base = lookupNode(capture.original, group.source)
   const node = destination === undefined ? atSource : lookupNode(capture.state, destination)
 
   if (
-    !retainsParents(capture.original, capture.state, group.source) ||
+    base === undefined || !retainsParents(capture.original, capture.state, group.source) ||
     (atSource !== undefined && atSource.ino !== base.ino) ||
     (node !== undefined && (node.kind !== "file" || node.links.length !== 1))
   ) return Result.fail(unsupportedMove("renameSource", group.source))
