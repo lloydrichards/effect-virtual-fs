@@ -1,5 +1,6 @@
 // This versioned digest covers namespace content and hard-link groups, independent of inode numbers. Framing,
 // byte order, and domain prefix are part of the persisted delta contract.
+import type * as Arr from "effect/Array"
 import * as ByteSize from "effect/ByteSize"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
@@ -44,7 +45,7 @@ export interface WalkBudget {
 export interface Identity {
   readonly digest: Uint8Array
   readonly digests: ReadonlyMap<Ino, Uint8Array>
-  readonly groups: ReadonlyMap<Ino, ReadonlyArray<Uint8Array>>
+  readonly groups: ReadonlyMap<Ino, Arr.NonEmptyReadonlyArray<Uint8Array>>
   readonly records: number
   readonly payloadBytes: number
   readonly nodeBytes: number
@@ -95,7 +96,11 @@ const layout = (node: Node): Layout => {
 /** @internal */
 export const nodeBytes = (node: Node): number => layout(node).length
 
-const preimage = (node: Node, { body, entries, length, times }: Layout, childDigest: (ino: Ino) => Uint8Array) => {
+const preimage = (
+  node: Node,
+  { body, entries, length, times }: Layout,
+  childDigest: (ino: Ino) => Uint8Array | undefined
+) => {
   const out = new Uint8Array(length)
   out[0] = KIND_BYTE[node.kind]
   let offset = u64(out, 1, node.metadata.uid)
@@ -110,7 +115,10 @@ const preimage = (node: Node, { body, entries, length, times }: Layout, childDig
 
     for (const [name, ino] of entries) {
       offset = frame(out, offset, name)
-      out.set(childDigest(ino), offset)
+      const digest = childDigest(ino)
+
+      if (digest === undefined) return undefined
+      out.set(digest, offset)
       offset += DIGEST_BYTES
     }
   }
@@ -120,6 +128,7 @@ const preimage = (node: Node, { body, entries, length, times }: Layout, childDig
 
 /** @internal */
 export interface Meter {
+  readonly operation: string
   readonly charge: (bytes: number) => Effect.Effect<void, ImageFailure>
   readonly spent: () => number
 }
@@ -129,6 +138,7 @@ export const meter = (budget: WalkBudget): Meter => {
   let hashed = 0
 
   return {
+    operation: budget.operation,
     charge: (bytes) =>
       Effect.suspend(() => {
         hashed += bytes
@@ -142,20 +152,27 @@ export const meter = (budget: WalkBudget): Meter => {
 }
 
 /** @internal */
-export const nodeDigest = Effect.fnUntraced(function*(node: Node, childDigest: (ino: Ino) => Uint8Array, meter: Meter) {
-  const crypto = yield* Digest.Digest
-  const planned = layout(node)
-  // Reject oversized nodes before allocating their preimage.
-  yield* meter.charge(planned.length)
+export const nodeDigest = Effect.fnUntraced(
+  function*(node: Node, childDigest: (ino: Ino) => Uint8Array | undefined, meter: Meter) {
+    const crypto = yield* Digest.Digest
+    const planned = layout(node)
+    // Reject oversized nodes before allocating their preimage.
+    yield* meter.charge(planned.length)
 
-  return yield* crypto.digest(Digest.sha256, preimage(node, planned, childDigest))
-})
+    const bytes = preimage(node, planned, childDigest)
+
+    if (bytes === undefined) return yield* imageFailure(meter.operation, "InvalidStructure", { field: "entries" })
+
+    return yield* crypto.digest(Digest.sha256, bytes)
+  }
+)
 
 /** @internal */
 export const identityDigest = Effect.fnUntraced(
-  function*(root: Uint8Array, groups: Iterable<ReadonlyArray<Uint8Array>>, meter: Meter) {
+  function*(root: Uint8Array | undefined, groups: Iterable<Arr.NonEmptyReadonlyArray<Uint8Array>>, meter: Meter) {
+    if (root === undefined) return yield* imageFailure(meter.operation, "InvalidStructure", { field: "root" })
     const crypto = yield* Digest.Digest
-    const sorted = [...groups].sort((a, b) => bytesOrder(a[0]!, b[0]!))
+    const sorted = [...groups].sort((a, b) => bytesOrder(a[0], b[0]))
 
     const length = IDENTITY_PREFIX.length + DIGEST_BYTES + U64_BYTES +
       sorted.reduce((sum, group) => group.reduce((inner, path) => inner + U64_BYTES + path.length, sum + U64_BYTES), 0)
@@ -198,14 +215,14 @@ export const identify = Effect.fnUntraced(
 
     const seen = new Set<Ino>([ROOT_INO])
     const directoryPaths = new Map<Ino, Uint8Array>([[ROOT_INO, ROOT_PATH]])
-    const named = new Map<Ino, Array<Uint8Array>>()
+    const named = new Map<Ino, Arr.NonEmptyArray<Uint8Array>>()
     let entries = 0
 
-    for (let index = 0; index < order.length; index++) {
-      const node = order[index]!
-
+    for (const node of order) {
       if (node.kind !== "directory") continue
-      const path = directoryPaths.get(node.ino)!
+      const path = directoryPaths.get(node.ino)
+
+      if (path === undefined) return yield* imageFailure(budget.operation, "InvalidStructure", { field: "parent" })
 
       for (const [name, ino] of node.entries) {
         if (++entries > budget.entries) {
@@ -237,7 +254,7 @@ export const identify = Effect.fnUntraced(
 
     const digests = new Map<Ino, Uint8Array>()
     const measure = meter(budget)
-    const lookup = (ino: Ino) => digests.get(ino)!
+    const lookup = (ino: Ino) => digests.get(ino)
     let payloadBytes = 0
 
     const leavesFirst = [
@@ -262,14 +279,14 @@ export const identify = Effect.fnUntraced(
       digests.set(node.ino, yield* nodeDigest(node, lookup, measure))
     }
 
-    const groups = new Map<Ino, ReadonlyArray<Uint8Array>>()
+    const groups = new Map<Ino, Arr.NonEmptyReadonlyArray<Uint8Array>>()
 
     for (const [ino, paths] of named) if (paths.length > 1) groups.set(ino, paths.sort(bytesOrder))
 
     const nodeBytes = measure.spent()
 
     return {
-      digest: yield* identityDigest(digests.get(ROOT_INO)!, groups.values(), measure),
+      digest: yield* identityDigest(lookup(ROOT_INO), groups.values(), measure),
       digests,
       groups,
       records: order.length,

@@ -1,3 +1,4 @@
+import * as Arr from "effect/Array"
 import * as ByteSize from "effect/ByteSize"
 import * as Effect from "effect/Effect"
 import * as Hex from "effect/encoding/Hex"
@@ -370,7 +371,7 @@ export const side = (value: VolumeState, identity: Merkle.Identity): Side => {
 
   for (const [ino, paths] of identity.groups) {
     const group = groupKey(paths)
-    firstOf.set(ino, paths[0]!)
+    firstOf.set(ino, paths[0])
 
     for (const path of paths) groupOf.set(key(path), group)
   }
@@ -567,7 +568,7 @@ export interface Folded extends Output {
   // Includes ancestors whose digests must be recomputed.
   readonly dirty: ReadonlySet<Ino>
   readonly removed: ReadonlySet<Ino>
-  readonly groups: ReadonlyMap<Ino, ReadonlyArray<Uint8Array>>
+  readonly groups: Merkle.Identity["groups"]
 }
 
 interface Placed {
@@ -603,7 +604,7 @@ export const fold = (
   const drafts = new Map<Ino, Map<string, Ino>>()
   const dirty = new Set<Ino>()
   const removed = new Set<Ino>()
-  const created = new Map<Ino, Array<Uint8Array>>()
+  const created = new Map<Ino, Arr.NonEmptyArray<Uint8Array>>()
 
   const get = (ino: Ino) => Option.getOrUndefined(HashMap.get(inodes, ino))
 
@@ -827,11 +828,11 @@ export const fold = (
     }
   }
 
-  const groups = new Map<Ino, ReadonlyArray<Uint8Array>>()
+  const groups = new Map<Ino, Arr.NonEmptyReadonlyArray<Uint8Array>>()
 
   for (const [ino, paths] of identity.groups) if (get(ino) !== undefined) groups.set(ino, paths)
 
-  for (const [ino, paths] of created) if (paths.length > 1) groups.set(ino, [...paths].sort(bytesOrder))
+  for (const [ino, paths] of created) if (paths.length > 1) groups.set(ino, Arr.sort(paths, bytesOrder))
 
   const value: VolumeState = {
     inodes: HashMap.endMutation(inodes),
@@ -864,8 +865,16 @@ export const foldedIdentity = Effect.fnUntraced(function*(
   }
 
   yield* measure.charge(inherited)
-  const digestOf = (ino: Ino) => digests.get(ino) ?? identity.digests.get(ino)!
-  const nodes = [...folded.dirty].map((ino) => getNode(folded.value, ino)!)
+  const digestOf = (ino: Ino) => digests.get(ino) ?? identity.digests.get(ino)
+  const nodes: Array<Node> = []
+
+  for (const ino of folded.dirty) {
+    const node = getNode(folded.value, ino)
+
+    if (node === undefined) return yield* imageFailure(OPERATION, "InvalidStructure", { field: "changes" })
+    nodes.push(node)
+  }
+
   const depths = new Map<Ino, number>([[ROOT_INO, 0]])
 
   const depth = (node: DirectoryNode): number => {
@@ -881,7 +890,7 @@ export const foldedIdentity = Effect.fnUntraced(function*(
 
     for (const ino of chain.reverse()) depths.set(ino, ++found)
 
-    return depths.get(node.ino)!
+    return found
   }
 
   const directories = nodes.filter((node): node is DirectoryNode => node.kind === "directory")
