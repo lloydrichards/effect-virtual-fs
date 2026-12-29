@@ -13,6 +13,7 @@ import {
   keyName,
   moduleCallName,
   moduleMemberName,
+  resolveIdentifier,
   unwrapExpression,
   unwrapNode
 } from "../shared/effect-modules.ts"
@@ -192,13 +193,31 @@ function retryCall(call: ESTree.CallExpression, names: EffectModuleNames): Retry
 function policyBound(reader: ScheduleReader, policy: ESTree.Expression): Bound {
   const value = resolveConst(reader.sourceCode, policy)
   if (value.type !== "ObjectExpression") return scheduleBound(reader, value)
-  if (value.properties.some((property) => property.type === "SpreadElement")) return "unknown"
+  if (value.properties.some((property) => property.type === "SpreadElement" || property.computed)) return "unknown"
+  const binding = wrapped(value).parent
+  if (
+    binding?.type === "VariableDeclarator" && binding.id.type === "Identifier" &&
+    memberWritten(reader.sourceCode, binding.id, policy.range[0])
+  ) return "unknown"
 
-  const times = propertyValue(value, "times")
-  if (times && !unlimited(reader.sourceCode, resolveConst(reader.sourceCode, times), false)) return "bounded"
-  const schedule = propertyValue(value, "schedule")
+  const option = (name: string) => {
+    const property = propertyValue(value, name)
+    if (!property) return null
+    const node = resolveConst(reader.sourceCode, property)
+    if (node.type === "UnaryExpression" && node.operator === "void") return null
+    if (
+      node.type === "Identifier" && node.name === "undefined" &&
+      !resolveIdentifier(reader.sourceCode, node)?.defs.length
+    ) return null
+    return node
+  }
+
+  const times = option("times")
+  if (times && !unlimited(reader.sourceCode, times, true)) return "bounded"
+  const schedule = option("schedule")
   if (schedule) return scheduleBound(reader, schedule)
-  return times && !propertyValue(value, "while") && !propertyValue(value, "until") ? "unbounded" : "unknown"
+  // Effect defaults to Schedule.forever when the options omit both a schedule and a finite count.
+  return option("while") || option("until") ? "unknown" : "unbounded"
 }
 
 const isPipeCallee = (callee: ESTree.Node): boolean =>

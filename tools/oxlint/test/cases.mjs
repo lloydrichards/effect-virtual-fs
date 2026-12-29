@@ -136,6 +136,10 @@ export const ruleCases = {
   },
   "effect/noRunCollectOnUnboundedStream": {
     "valid": [
+      "import { Stream } from \"effect\"; Stream.tick(10).pipe(Stream.take(2), Stream.runCollect)",
+      "import { Stream } from \"effect\"; Stream.runCollect(Stream.take(Stream.tick(10), 2))",
+      "import { Stream } from \"effect\"; function timed(Infinity) { return Stream.tick(5).pipe(Stream.take(Infinity), Stream.runCollect) }",
+      "import { Stream } from \"effect\"; Stream.tick(10).pipe(Stream.take(2), Stream.take(Infinity), Stream.runCollect)",
       "import { Stream } from \"effect\"; Stream.fromQueue(queue).pipe(Stream.timeout(10), Stream.take(4), Stream.runCollect)",
       "import { Stream, Schedule } from \"effect\"; Stream.runCollect(Stream.repeat(Stream.make(1), Schedule.recurs(4)))",
       "import { Stream, Schedule } from \"effect\"; Stream.make(1).pipe(Stream.repeat(Schedule.forever), Stream.take(5), Stream.runCollect)",
@@ -143,6 +147,9 @@ export const ruleCases = {
       "import { Effect, ManagedRuntime, Stream, Console } from \"effect\"; Stream.runCollect(Stream.fromQueue(queue).pipe(Stream.take(1)))"
     ],
     "invalid": [
+      "import { Stream } from \"effect\"; Stream.runCollect(Stream.tick(1000))",
+      "import { Stream } from \"effect\"; Stream.fromQueue(q).pipe(Stream.take(Infinity), Stream.runCollect)",
+      "import { Stream as S } from \"effect\"; const n = Number.POSITIVE_INFINITY; S.runCollect(S.take(S.tick(10), n))",
       "import { Stream } from \"effect\"; Stream.fromQueue(queue).pipe(Stream.timeout(\"1 second\"), Stream.runCollect)",
       "import { Stream } from \"effect\"; Stream.runCollect(Stream.timeout(Stream.fromQueue(queue), 50))",
       "import { Stream } from \"effect\"; Stream.fromQueue(queue).pipe(Stream.timeoutOrElse({duration: 5, orElse: () => Stream.empty}), Stream.runCollect)",
@@ -200,6 +207,15 @@ export const ruleCases = {
   },
   "anti-slop-effect/no-unbounded-retry": {
     "valid": [
+      "import { Effect } from \"effect\"; const opts = {}; Object.assign(opts, { times: 2 }); Effect.retry(job, opts)",
+      "import { Effect } from \"effect\"; function run(undefined) { return Effect.retry(job, { until: undefined }) }",
+      "import { Effect } from \"effect\"; Effect.retry(job, { schedule: undefined, times: 2 })",
+      "import { Effect } from \"effect\"; Effect.retry(job, {}).pipe(Effect.timeout(50))",
+      "import { Effect, Schedule } from \"effect\"; Effect.retry(job, { times: undefined, schedule: Schedule.once })",
+      "import { Effect } from \"effect\"; Effect.retry(job, { until: stop })",
+      "import { Effect } from \"effect\"; const options = {}; options.times = 2; Effect.retry(job, options)",
+      "import { Effect } from \"effect\"; Effect.retry(job, { [key]: 2 })",
+      "import { Effect } from \"effect\"; function run(undefined) { return Effect.retry(job, { times: undefined }) }",
       "import { Effect, Schedule } from \"effect\"; Effect.retry(job, {schedule: Schedule.spaced(1), times: 2})",
       "import { Effect, Schedule } from \"effect\"; Effect.retry(job, {schedule: Schedule.recurs(2), times: Infinity})",
       "import { Effect, Schedule } from \"effect\"; function run(Infinity) { return Effect.retry(job,{schedule: Schedule.forever, times: Infinity}) }",
@@ -209,6 +225,14 @@ export const ruleCases = {
       "import { Effect as E } from \"effect\"; fetchItem.pipe(E.retry({ times: 2 }))"
     ],
     "invalid": [
+      "import { Effect } from \"effect\"; Effect.retry(job, { schedule: undefined })",
+      "import { Effect } from \"effect\"; const stop = undefined; Effect.retry(job, { until: stop })",
+      "import { Effect } from \"effect\"; Effect.retry(job, { while: void 0 })",
+      "import { Effect } from \"effect\"; const opts = {}; Object.assign({}, opts); Effect.retry(job, opts)",
+      "import { Effect } from \"effect\"; Effect.retry(job, {})",
+      "import { Effect } from \"effect\"; Effect.retry(job, { times: undefined })",
+      "import { Effect as E } from \"effect\"; const options = {}; job.pipe(E.retry(options))",
+      "import { Effect, Schedule } from \"effect\"; Effect.retry(job, { schedule: Schedule.spaced(10), times: void 0 })",
       "import { Effect, Schedule } from \"effect\"; Effect.retry(job, {schedule: Schedule.spaced(10), times: Infinity})",
       "import { Effect, Schedule } from \"effect\"; const count = Number.POSITIVE_INFINITY; Effect.retry(job, {times: count})",
       "import { Effect, Schedule } from \"effect\"; Effect.retry(job, Schedule.recurs(Infinity))",

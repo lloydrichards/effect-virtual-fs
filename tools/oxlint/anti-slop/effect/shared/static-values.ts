@@ -134,6 +134,15 @@ export function memberWritten(
     const value = wrapped(identifier)
     const parent = value.parent
     if (parent?.type === "MemberExpression" && parent.object === value && writesMember(parent, mode)) return true
+    if (parent?.type === "CallExpression" && parent.arguments[0] === value && parent.arguments.length > 1) {
+      const callee = parent.callee
+      if (
+        callee.type === "MemberExpression" && callee.object.type === "Identifier" && callee.object.name === "Object" &&
+        !resolveIdentifier(source, callee.object)?.defs.length &&
+        (!callee.computed || callee.property.type === "Literal") &&
+        keyName(callee.property) === "assign"
+      ) return true
+    }
     const alias = parent?.type === "VariableDeclarator" && parent.init === value ?
       parent.id :
       parent?.type === "AssignmentExpression" && parent.operator === "=" && parent.right === value

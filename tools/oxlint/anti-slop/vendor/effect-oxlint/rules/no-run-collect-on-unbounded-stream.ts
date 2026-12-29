@@ -5,15 +5,16 @@ import * as Option from "effect/Option"
 
 import { scheduleBound } from "../../../effect/rules/no-unbounded-retry.ts"
 import { collectEffectModuleNames, type EffectModuleNames } from "../../../effect/shared/effect-modules.ts"
+import { unlimited } from "../../../effect/shared/limits.ts"
+import { resolveConst } from "../../../effect/shared/static-values.ts"
 import { Diagnostic, Rule, RuleContext } from "../runtime/index.ts"
 import { expressionArgument } from "./_call-arguments.ts"
 import { importedNamespaces, isStaticMember, visibleNamespaces } from "./_effect-namespaces.ts"
 
-const unboundedSources = new Set(["fromPubSub", "fromPubSubTake", "fromQueue", "forever"])
+const unboundedSources = new Set(["fromPubSub", "fromPubSubTake", "fromQueue", "forever", "tick"])
 const collectOperations = new Set(["runCollect"])
 // Stream timeouts restart after each emission, so a busy stream can run forever.
 const terminatingOperations = new Set([
-  "take",
   "takeUntil",
   "takeUntilEffect",
   "takeWhile",
@@ -50,9 +51,16 @@ const unboundedRoot = (
     if (isStaticMember(node.callee, streamNamespaces, source)) return Option.some(node)
   }
 
+  const takesInfinity = (operation: ESTree.CallExpression, index: number) =>
+    Option.exists(
+      expressionArgument(operation, index),
+      (count) => unlimited(names.source, resolveConst(names.source, count), false)
+    )
+
   if (
     node.arguments.length === 2 &&
     (isStaticMember(node.callee, streamNamespaces, "timeout") ||
+      (isStaticMember(node.callee, streamNamespaces, "take") && takesInfinity(node, 1)) ||
       isStaticMember(node.callee, streamNamespaces, "timeoutOrElse"))
   ) {
     return Option.flatMap(expressionArgument(node, 0), (source) => unboundedRoot(source, streamNamespaces, names))
@@ -78,6 +86,10 @@ const unboundedRoot = (
     if (staticOperation(step, streamNamespaces, collectOperations)) break
     if (staticOperation(step, streamNamespaces, terminatingOperations)) root = Option.none()
     if (step.type === "SpreadElement") continue
+    if (
+      step.type === "CallExpression" && step.callee.type !== "Super" &&
+      isStaticMember(step.callee, streamNamespaces, "take") && !takesInfinity(step, 0)
+    ) root = Option.none()
     if (isStaticMember(step, streamNamespaces, "forever")) root = Option.some(step)
     if (
       step.type === "CallExpression" && step.callee.type !== "Super" &&
