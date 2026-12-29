@@ -143,31 +143,44 @@ const connect = Effect.fnUntraced(function*(protocolVersion = "2025-11-25", entr
   })
 
   expect(initialize.error).toBeUndefined()
-  expect(initialize.result!.protocolVersion).toBe(protocolVersion)
+  expect(initialize.result?.protocolVersion).toBe(protocolVersion)
   const initialized = yield* Schema.encodeEffect(WireJson)({ jsonrpc: "2.0", method: "notifications/initialized" })
   child.stdin.write(`${initialized}\n`)
+
+  const listTools = Effect.fnUntraced(function*() {
+    const reply = yield* request("tools/list", {})
+    expect(reply.error).toBeUndefined()
+    const tools = reply.result?.tools
+    assert.isDefined(tools)
+
+    return tools
+  })
 
   const call = Effect.fnUntraced(function*(name: string, args: Record<string, Schema.Json>) {
     const reply = yield* request("tools/call", { name, arguments: args })
     expect(reply.error).toBeUndefined()
+    assert.isDefined(reply.result)
 
-    return reply.result!
+    return reply.result
   })
 
-  return { child, request, call, send }
+  return { child, request, call, listTools, send }
 })
 
 const failure = Effect.fnUntraced(function*(result: Result) {
   expect(result.isError).toBe(true)
   expect(result.structuredContent).toBeUndefined()
 
-  return yield* Schema.decodeEffect(Schema.fromJsonString(ToolFailure))(result.content![0]!.text)
+  const content = result.content?.[0]
+  assert.isDefined(content)
+
+  return yield* Schema.decodeEffect(Schema.fromJsonString(ToolFailure))(content.text)
 })
 
 it.live("should preserve the base and reset the workspace when the stdio walkthrough edits an overlay", () =>
   Effect.gen(function*() {
-    const { call, request, child } = yield* connect()
-    const tools = (yield* request("tools/list", {})).result!.tools!
+    const { call, listTools, child } = yield* connect()
+    const tools = yield* listTools()
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "create_directory",
       "inspect_base",
@@ -178,30 +191,30 @@ it.live("should preserve the base and reset the workspace when the stdio walkthr
       "stat",
       "write_file"
     ])
-    expect(tools.find((tool) => tool.name === "read_file")!.annotations["readOnlyHint"]).toBe(true)
-    expect(tools.find((tool) => tool.name === "write_file")!.annotations["destructiveHint"]).toBe(true)
-    expect((yield* call("read_file", { path: "BRIEF.md" })).structuredContent!["content"]).toContain("rollback")
+    expect(tools.find((tool) => tool.name === "read_file")?.annotations["readOnlyHint"]).toBe(true)
+    expect(tools.find((tool) => tool.name === "write_file")?.annotations["destructiveHint"]).toBe(true)
+    expect((yield* call("read_file", { path: "BRIEF.md" })).structuredContent?.["content"]).toContain("rollback")
     yield* call("create_directory", { path: "release/friday" })
     yield* call("write_file", { path: "plans/draft.md", content: "Pass tests, release Friday, roll back if needed." })
     yield* call("rename", { from: "plans/draft.md", to: "release/friday/plan.md" })
     yield* call("remove", { path: "temporary.txt" })
-    expect((yield* call("read_file", { path: "release/friday/plan.md" })).structuredContent!["content"]).toContain(
+    expect((yield* call("read_file", { path: "release/friday/plan.md" })).structuredContent?.["content"]).toContain(
       "Pass tests"
     )
     expect((yield* call("stat", { path: "release/friday/plan.md" })).structuredContent).toMatchObject({
       kind: "file",
       size: "48"
     })
-    expect((yield* call("inspect_base", { path: "plans/draft.md", action: "read" })).structuredContent!["content"])
+    expect((yield* call("inspect_base", { path: "plans/draft.md", action: "read" })).structuredContent?.["content"])
       .toContain("Release on Friday.")
-    expect((yield* call("inspect_base", { path: ".", action: "list" })).structuredContent!["entries"]).toContainEqual({
+    expect((yield* call("inspect_base", { path: ".", action: "list" })).structuredContent?.["entries"]).toContainEqual({
       name: "temporary.txt",
       kind: "file"
     })
     expect((yield* failure(yield* call("read_file", { path: "plans/draft.md" }))).code).toBe("NotFound")
     expect((yield* failure(yield* call("remove", { path: "release" }))).code).toBe("NotEmpty")
     const restarted = yield* connect("2025-06-18")
-    expect((yield* restarted.call("read_file", { path: "plans/draft.md" })).structuredContent!["content"]).toContain(
+    expect((yield* restarted.call("read_file", { path: "plans/draft.md" })).structuredContent?.["content"]).toContain(
       "Release on Friday."
     )
     child.kill("SIGTERM")
@@ -225,18 +238,18 @@ it.live("should recover from tool errors when requests contain invalid parameter
     expect((yield* failure(yield* call("read_file", { path: "too-big" }))).code).toBe("NotFound")
     expect((yield* failure(yield* call("write_file", { path: "missing/child", content: "x" }))).code).toBe("NotFound")
     expect((yield* failure(yield* call("remove", { path: "missing" }))).code).toBe("NotFound")
-    expect((yield* request("tools/call", { name: "read_file", arguments: { path: 42 } })).result!.isError).toBe(true)
+    expect((yield* request("tools/call", { name: "read_file", arguments: { path: 42 } })).result?.isError).toBe(true)
     yield* call("write_file", { path: "boundary", content: "x".repeat(65536) })
-    expect((yield* call("read_file", { path: "./boundary" })).structuredContent!["content"]).toHaveLength(65536)
+    expect((yield* call("read_file", { path: "./boundary" })).structuredContent?.["content"]).toHaveLength(65536)
     const unicode = "😀".repeat(16384)
     yield* call("write_file", { path: "unicode-boundary", content: unicode })
-    expect((yield* call("read_file", { path: "unicode-boundary" })).structuredContent!["content"]).toBe(unicode)
+    expect((yield* call("read_file", { path: "unicode-boundary" })).structuredContent?.["content"]).toBe(unicode)
   }))
 
 it.live("should serve captured artifacts and preserve the base when Code Mode runs over stdio", () =>
   Effect.gen(function*() {
-    const { call, request } = yield* connect("2025-11-25", "codemode-mcp.ts")
-    expect((yield* request("tools/list", {})).result!.tools!.map((tool) => tool.name).sort()).toEqual([
+    const { call, listTools } = yield* connect("2025-11-25", "codemode-mcp.ts")
+    expect((yield* listTools()).map((tool) => tool.name).sort()).toEqual([
       "combine_runs",
       "execute",
       "inspect_base",
@@ -284,7 +297,7 @@ it.live("should serve captured artifacts and preserve the base when Code Mode ru
       (yield* call("inspect_run", { runId: first.runId, action: "read", path: "plans/draft.md" }))
         .structuredContent?.["entry"]
     ).toEqual({ path: "plans/draft.md", content: "Tests pass. Rollback ready." })
-    expect((yield* call("inspect_base", { action: "read", path: "plans/draft.md" })).structuredContent!["content"])
+    expect((yield* call("inspect_base", { action: "read", path: "plans/draft.md" })).structuredContent?.["content"])
       .toContain("Release on Friday.")
 
     const second = yield* call("execute", {
@@ -319,7 +332,7 @@ it.live("should retain partial edits for inspection when a Code Mode program fai
     expect(partial.changes.map((change) => change.path)).toEqual(["partial.txt"])
     expect(
       (yield* call("inspect_run", { runId: partial.runId, action: "read", path: "partial.txt" }))
-        .structuredContent!["entry"]
+        .structuredContent?.["entry"]
     )
       .toEqual({ path: "partial.txt", content: "kept" })
     expect((yield* failure(yield* call("inspect_base", { action: "read", path: "partial.txt" }))).code).toBe("NotFound")
@@ -484,7 +497,7 @@ it.live("should complete the packed Code Mode release handoff over MCP", () =>
     expect(yield* read(handoff, "BRIEF-copy.md")).toBe("Rollback brief")
     expect(
       (yield* call("inspect_run", { runId: ours, action: "read", path: "BRIEF.md" }))
-        .structuredContent!["entry"]
+        .structuredContent?.["entry"]
     ).toEqual({ path: "BRIEF.md", content: "Friday brief" })
 
     const unsupported = yield* execute("return await tools.workspace.rename({from:\"plans\",to:\"archived-plans\"})")
