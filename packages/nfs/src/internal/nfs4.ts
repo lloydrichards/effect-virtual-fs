@@ -442,7 +442,6 @@ type ParsedOperation =
       readonly deny: number
       readonly client: bigint
       readonly owner: Uint8Array
-      readonly openHow: number
       readonly create: {
         readonly mode: number
         readonly verifier: Uint8Array
@@ -828,8 +827,8 @@ const writeBitmap = (writer: EncoderSession, words: ReadonlyArray<number>) =>
 const attributesIn = (words: ReadonlyArray<number>): ReadonlyArray<number> => {
   const result: Array<number> = []
 
-  for (let word = 0; word < words.length; word++) {
-    for (let bit = 0; bit < 32; bit++) if (((words[word]! >>> bit) & 1) !== 0) result.push(word * 32 + bit)
+  for (const [index, word] of words.entries()) {
+    for (let bit = 0; bit < 32; bit++) if (((word >>> bit) & 1) !== 0) result.push(index * 32 + bit)
   }
 
   return result
@@ -1395,7 +1394,7 @@ const decodeOperation = Effect.fnUntraced(function*(code: number, reader: Decode
         })
       }
 
-      return { kind: "Open", code, value: { sequence, access, deny, client, owner, openHow, create, claim, name } }
+      return { kind: "Open", code, value: { sequence, access, deny, client, owner, create, claim, name } }
     }
 
     case Operation.PUTFH:
@@ -1875,20 +1874,10 @@ const wordsFor = (attributes: ReadonlyArray<number>): ReadonlyArray<number> => {
 
   for (const attribute of attributes) {
     const index = Math.floor(attribute / 32)
-    words[index] = (words[index]! | (1 << (attribute % 32))) >>> 0
+    words[index] = ((words[index] ?? 0) | (1 << (attribute % 32))) >>> 0
   }
 
   return words
-}
-
-const requestedAttributes = (words: ReadonlyArray<number>): ReadonlyArray<number> => {
-  const result: Array<number> = []
-
-  for (let word = 0; word < words.length; word++) {
-    for (let bit = 0; bit < 32; bit++) if (((words[word]! >>> bit) & 1) !== 0) result.push(word * 32 + bit)
-  }
-
-  return result
 }
 
 const isValidName = (name: Uint8Array, maxNameBytes: ByteSize.ByteSize): boolean => {
@@ -1984,8 +1973,11 @@ const encodeAttributeValues = (
         case 21:
         case 22:
         case 23: {
-          const total = BigInt(export_.capacity.limits.maxEntries!)
-          yield* values.write(XdrCodec.uint64, attribute === 23 ? total : total - BigInt(usage!.entries))
+          const { maxEntries } = export_.capacity.limits
+
+          if (maxEntries === undefined || usage === null) return undefined
+          const total = BigInt(maxEntries)
+          yield* values.write(XdrCodec.uint64, attribute === 23 ? total : total - BigInt(usage.entries))
           break
         }
 
@@ -2016,8 +2008,11 @@ const encodeAttributeValues = (
         case 42:
         case 43:
         case 44: {
-          const total = ByteSize.toBigInt(export_.capacity.limits.maxBytes!)
-          yield* values.write(XdrCodec.uint64, attribute === 44 ? total : total - usage!.usedBytes)
+          const { maxBytes } = export_.capacity.limits
+
+          if (maxBytes === undefined || usage === null) return undefined
+          const total = ByteSize.toBigInt(maxBytes)
+          yield* values.write(XdrCodec.uint64, attribute === 44 ? total : total - usage.usedBytes)
           break
         }
 
@@ -3946,7 +3941,7 @@ export const makeNfs4Handler = (
                   }
 
                   const reference = current
-                  const requested = requestedAttributes(operation.value)
+                  const requested = attributesIn(operation.value)
 
                   const supportedRequested = requested.filter((attribute) => supportedAttributes.includes(attribute))
 
@@ -3980,7 +3975,7 @@ export const makeNfs4Handler = (
                 case "Verify": {
                   if (current === undefined) return Effect.succeed(noCurrent())
                   const reference = current
-                  const requested = requestedAttributes(operation.value.bitmap)
+                  const requested = attributesIn(operation.value.bitmap)
 
                   // Write-only attributes are INVAL before the supported-set check (Section 18.31.3).
                   if (requested.some((attribute) => nonComparableAttributes.has(attribute))) {
@@ -4125,7 +4120,7 @@ export const makeNfs4Handler = (
                   return mapFs(export_.observeDirectory(directory)).pipe(
                     Effect.flatMap((observation) =>
                       Effect.gen(function*() {
-                        const requested = requestedAttributes(value.attrs)
+                        const requested = attributesIn(value.attrs)
 
                         const supportedRequested = requested.filter((attribute) =>
                           supportedAttributes.includes(attribute)
@@ -4185,7 +4180,11 @@ export const makeNfs4Handler = (
                           item < observation.value.length && count < options.limits.maxReaddirEntries;
                           item++
                         ) {
-                          const entry = observation.value[item]!
+                          const entry = observation.value[item]
+
+                          if (entry === undefined) {
+                            return { code: operation.code, status: Status.SERVERFAULT } satisfies ResultPart
+                          }
 
                           if (!isValidName(entry.name, options.limits.maxNameBytes)) {
                             return { code: operation.code, status: Status.INVAL } satisfies ResultPart
@@ -4305,8 +4304,10 @@ export const makeNfs4Handler = (
                   }
 
                   const wantsWrite = (accessMode & OPEN4_SHARE_ACCESS_WRITE) !== 0
+                  const client = activeSession.client
+                  const create = value.create
 
-                  if (value.openHow !== 0) {
+                  if (create !== undefined) {
                     // Section 18.16.3: OPEN4_CREATE needs CLAIM_NULL here (the delegation claims
                     // were answered above). Structural errors keep their precedence over ROFS.
                     if (value.claim !== 0) return Effect.succeed({ code: operation.code, status: Status.INVAL })
@@ -4316,7 +4317,6 @@ export const makeNfs4Handler = (
                     return Effect.uninterruptibleMask((restore) =>
                       Effect.gen(function*() {
                         yield* restore(requireDirectory(directory, Status.SYMLINK))
-                        const create = value.create!
 
                         const found = yield* restore(
                           export_.lookup(directory, value.name).pipe(
@@ -4330,7 +4330,7 @@ export const makeNfs4Handler = (
 
                         const observed = found === undefined
                           ? undefined
-                          : yield* restore(mapFs(export_.observeMetadata(found)))
+                          : { ...(yield* restore(mapFs(export_.observeMetadata(found)))), reference: found }
 
                         if (observed !== undefined && create.mode === 1) return yield* Effect.fail(Status.EXIST)
 
@@ -4362,7 +4362,7 @@ export const makeNfs4Handler = (
                         const existing = found === undefined ?
                           undefined :
                           [...opens.values()].find((open) =>
-                            open.client === activeSession!.client && open.owner === owner && open.reference === found
+                            open.client === client && open.owner === owner && open.reference === found
                           )
 
                         if (
@@ -4390,11 +4390,11 @@ export const makeNfs4Handler = (
                             create: found === undefined ? "exclusive" : "ifMissing",
                             followFinalSymlink: false,
                             truncate,
-                            expectedChild: found === undefined ? null : {
-                              reference: found,
-                              revision: observed!.revision,
-                              atimeNs: observed!.value.atimeNs,
-                              mtimeNs: observed!.value.mtimeNs
+                            expectedChild: observed === undefined ? null : {
+                              reference: observed.reference,
+                              revision: observed.revision,
+                              atimeNs: observed.value.atimeNs,
+                              mtimeNs: observed.value.mtimeNs
                             }
                           }).pipe(
                             Scope.provide(handlerScope),
@@ -4418,7 +4418,7 @@ export const makeNfs4Handler = (
                             access: accessMode,
                             deny: value.deny,
                             owner,
-                            client: activeSession!.client,
+                            client,
                             reference: opened.reference,
                             readFile: accessMode & OPEN4_SHARE_ACCESS_READ ? opened.handle : undefined,
                             writeFile: wantsWrite ? opened.handle : undefined,
@@ -4480,7 +4480,7 @@ export const makeNfs4Handler = (
                           const owner = bytesKey(value.owner)
 
                           const existing = [...opens.values()].find((open) =>
-                            open.client === activeSession!.client && open.owner === owner &&
+                            open.client === client && open.owner === owner &&
                             open.reference === reference
                           )
 
@@ -4571,7 +4571,7 @@ export const makeNfs4Handler = (
                                 access: accessMode,
                                 deny: value.deny,
                                 owner,
-                                client: activeSession!.client,
+                                client,
                                 reference,
                                 readFile: (accessMode & OPEN4_SHARE_ACCESS_READ) !== 0 ? opened.handle : undefined,
                                 writeFile: wantsWrite ? opened.handle : undefined,
@@ -5327,10 +5327,12 @@ export const makeNfs4Handler = (
                       yield* requireDirectory(parent, Status.NOTDIR)
                       yield* validName(value.name)
 
-                      if (value.kind !== 2 && value.kind !== 5) return yield* Effect.fail(Status.BADTYPE)
+                      const target = value.kind === 5 ? value.target : undefined
+
+                      if (value.kind !== 2 && target === undefined) return yield* Effect.fail(Status.BADTYPE)
 
                       const attributes = attributesIn(value.attrs.bitmap)
-                      const supported = value.kind === 2 ? [33, 48, 54] : [48, 54]
+                      const supported = target === undefined ? [33, 48, 54] : [48, 54]
 
                       if (!attributes.every((attribute) => supported.includes(attribute))) {
                         return yield* Effect.fail(Status.ATTRNOTSUPP)
@@ -5365,13 +5367,13 @@ export const makeNfs4Handler = (
 
                       yield* reader.finish
 
-                      const result = yield* (value.kind === 2
+                      const result = yield* (target === undefined
                         ? export_.mkdir(
                           parent,
                           value.name,
                           mode === undefined ? { times } : { mode, times, exactMode: true }
                         )
-                        : export_.symlink(value.target!, parent, value.name, { times })).pipe(
+                        : export_.symlink(target, parent, value.name, { times })).pipe(
                           Effect.mapError((error) =>
                             error instanceof InvalidNameError
                               ? nameStatus(error, operation.code)
