@@ -1,10 +1,12 @@
 import { defineRule } from "@oxlint/plugins"
 import type { ESTree, SourceCode } from "@oxlint/plugins"
 
+import { memberWritten, resolveConst, wrapped } from "../../../effect/shared/static-values.ts"
 import { resolveVariable } from "../../../shared/scope.ts"
 import { reportViolations } from "../lib/report.ts"
 
 const testFunctions = new Set(["test", "it", "describe", "suite"])
+const testModules = new Set(["@effect/vitest", "vitest", "node:test", "bun:test", "@jest/globals"])
 const configTimeouts = new Set(["testTimeout", "hookTimeout"])
 const testTimeouts = new Set(["timeout"])
 
@@ -20,14 +22,24 @@ function keyName(property: ESTree.Node) {
   return property.key.type === "Literal" ? String(property.key.value) : null
 }
 
-function rootName(initial: ESTree.Node) {
+function testRoot(source: SourceCode, initial: ESTree.Node) {
   let node = initial
+  let firstMember: string | null = null
 
   while (node.type === "MemberExpression" || node.type === "CallExpression") {
+    if (node.type === "MemberExpression") firstMember = memberName(node)
     node = node.type === "MemberExpression" ? node.object : node.callee
   }
 
-  return node.type === "Identifier" ? node.name : null
+  if (node.type !== "Identifier") return null
+  const binding = resolveVariable(source, node)?.defs[0]
+  if (binding?.type !== "ImportBinding") return node.name
+  if (binding.parent?.type !== "ImportDeclaration" || !testModules.has(binding.parent.source.value)) return null
+  if (binding.node.type === "ImportDefaultSpecifier" && binding.parent.source.value === "node:test") return "test"
+  if (binding.node.type === "ImportNamespaceSpecifier") return firstMember
+  return binding.node.type === "ImportSpecifier" && binding.node.imported.type === "Identifier"
+    ? binding.node.imported.name
+    : null
 }
 
 function memberName(node: ESTree.Node) {
@@ -50,8 +62,8 @@ function effectRetry(source: SourceCode, callee: ESTree.Node): boolean {
     definition.node.imported.name === (member ? "it" : "flakyTest")
 }
 
-function testCall(node: ESTree.CallExpression) {
-  const name = rootName(node.callee)
+function testCall(source: SourceCode, node: ESTree.CallExpression) {
+  const name = testRoot(source, node.callee)
   const member = memberName(node.callee)
 
   return (
@@ -74,6 +86,22 @@ function configCall(node: ESTree.CallExpression) {
   )
 }
 
+function configFactory(source: SourceCode, callee: ESTree.Node) {
+  const object = callee.type === "MemberExpression" ? callee.object : callee
+  if (object.type !== "Identifier") return false
+  const binding = resolveVariable(source, object)?.defs[0]
+  if (
+    binding?.type !== "ImportBinding" || binding.parent?.type !== "ImportDeclaration" ||
+    (binding.parent.source.value !== "vitest/config" && binding.parent.source.value !== "vite")
+  ) return false
+  const name = binding.node.type === "ImportNamespaceSpecifier"
+    ? memberName(callee)
+    : callee === object && binding.node.type === "ImportSpecifier" && binding.node.imported.type === "Identifier"
+    ? binding.node.imported.name
+    : null
+  return name === "defineConfig" || name === "defineProject"
+}
+
 // A larger timeout can be essential for real database, network or runtime probes.
 const check = (timeoutsOnly: boolean) =>
   defineRule({
@@ -90,24 +118,71 @@ const check = (timeoutsOnly: boolean) =>
     },
     create(context) {
       const timeouts: ESTree.Node[] = []
+      const reported = new Set<ESTree.Node>()
+      const configs = new Set<ESTree.Node>()
+      const configFile = /(?:^|[\\/])(?:vite|vitest)(?:\.[^\\/]+)?\.config\.[cm]?[jt]s$/.test(context.filename)
 
-      function inspect(node: ESTree.Node | undefined, keys: ReadonlySet<string>) {
-        if (node?.type !== "ObjectExpression") {
-          return
+      // Follow only values that supply configuration. Other fields can contain arbitrary application data.
+      function inspectConfig(input: ESTree.Argument | undefined): void {
+        if (!input || input.type === "SpreadElement") return
+        const node = resolveConst(context.sourceCode, input)
+        if (configs.has(node)) return
+        configs.add(node)
+
+        if (node.type === "ConditionalExpression") {
+          inspectConfig(node.consequent)
+          inspectConfig(node.alternate)
+        } else if (
+          node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression" ||
+          node.type === "FunctionDeclaration"
+        ) {
+          if (!node.body) return
+          if (node.body.type !== "BlockStatement") return inspectConfig(node.body)
+          for (const statement of node.body.body) {
+            if (statement.type === "ReturnStatement" && statement.argument) inspectConfig(statement.argument)
+          }
+        } else if (node.type === "ObjectExpression") {
+          for (const property of node.properties) {
+            if (property.type === "Property" && keyName(property) === "test") inspect(property.value, configTimeouts)
+          }
         }
+      }
+
+      function inspect(argument: ESTree.Argument | undefined, keys: ReadonlySet<string>): boolean {
+        if (!argument || argument.type === "SpreadElement") return false
+        const node = resolveConst(context.sourceCode, argument)
+        if (node.type !== "ObjectExpression") return false
+        const binding = wrapped(node).parent
+        if (
+          binding?.type === "VariableDeclarator" && binding.id.type === "Identifier" &&
+          memberWritten(context.sourceCode, binding.id, argument.range[0])
+        ) return false
 
         for (const property of node.properties) {
+          if (reported.has(property)) continue
           const key = keyName(property)
+
+          if (keys === configTimeouts && key === "projects" && property.type === "Property") {
+            const projects = resolveConst(context.sourceCode, property.value)
+            if (projects.type === "ArrayExpression") {
+              for (const project of projects.elements) {
+                if (project) inspectConfig(project)
+              }
+            }
+          }
 
           if (
             !timeoutsOnly && key === "retry" &&
             !(property.type === "Property" && property.value.type === "Literal" && property.value.value === 0)
           ) {
+            reported.add(property)
             context.report({ node: property, messageId: "retry" })
           } else if (key !== null && keys.has(key)) {
+            reported.add(property)
             timeouts.push(property)
           }
         }
+        return true
       }
 
       return {
@@ -117,34 +192,34 @@ const check = (timeoutsOnly: boolean) =>
             return
           }
 
+          if (configFactory(context.sourceCode, node.callee)) return inspectConfig(node.arguments[0])
+
           if (configCall(node)) {
             inspect(node.arguments[0], configTimeouts)
 
             return
           }
 
-          if (!testCall(node)) {
+          if (!testCall(context.sourceCode, node)) {
             return
           }
 
           // Effect property tests place the arbitraries before the callback and options.
           if (memberName(node.callee) === "prop") {
             const options = node.arguments[3]
-            inspect(options, testTimeouts)
-            if (options && options.type !== "ObjectExpression") timeouts.push(options)
+            if (options && !inspect(options, testTimeouts)) timeouts.push(options)
             return
           }
 
           const [, second, third] = node.arguments
 
-          inspect(second, testTimeouts)
-
-          inspect(third, testTimeouts)
+          const optionsBeforeCallback = inspect(second, testTimeouts)
+          const optionsAfterCallback = inspect(third, testTimeouts)
 
           if (
             third !== undefined &&
-            second?.type !== "ObjectExpression" &&
-            third.type !== "ObjectExpression" &&
+            !optionsBeforeCallback &&
+            !optionsAfterCallback &&
             third.type !== "ArrowFunctionExpression" &&
             third.type !== "FunctionExpression"
           ) {
@@ -154,10 +229,14 @@ const check = (timeoutsOnly: boolean) =>
         "Program:exit"() {
           if (timeoutsOnly) reportViolations(context, timeouts, "timeout")
         },
-        Property(node) {
-          if (keyName(node) === "test" && node.value.type === "ObjectExpression") {
-            inspect(node.value, configTimeouts)
-          }
+        ExportDefaultDeclaration(node) {
+          if (configFile && node.declaration.type !== "TSInterfaceDeclaration") inspectConfig(node.declaration)
+        },
+        AssignmentExpression(node) {
+          if (
+            configFile && node.left.type === "MemberExpression" && node.left.object.type === "Identifier" &&
+            node.left.object.name === "module" && memberName(node.left) === "exports"
+          ) inspectConfig(node.right)
         }
       }
     }
