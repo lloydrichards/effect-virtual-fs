@@ -34,6 +34,39 @@ test("override exclusions stay scoped to their files and rules", () => {
   expect(compare(before, before)).toEqual([])
 })
 
+test("exclusions narrow a disabling override, including one with mixed severities", () => {
+  const override = (rules, ...groups) => {
+    const entries = groups.map((exclusions) => ({
+      files: ["apps/**"],
+      excludeFiles: exclusions,
+      rules
+    }))
+
+    return "overrides:" + JSON.stringify(entries)
+  }
+
+  const disabled = { "a/b": "off" }
+  const protectedArea = ["apps/demo-alchemy/**"]
+  const narrowed = override(disabled, protectedArea)
+  const broad = override(disabled, [])
+  expect(compare(narrowed, broad)).toHaveLength(1)
+  expect(compare(broad, narrowed)).toEqual([])
+  expect(compare(narrowed, "")).toEqual([])
+
+  const duplicate = override(disabled, protectedArea, [])
+  expect(compare(narrowed, duplicate)).toHaveLength(1)
+  expect(compare(duplicate, narrowed)).toEqual([])
+  const overlapping = override(disabled, protectedArea, ["apps/demo-alchemy/*.ts"])
+  expect(compare(overlapping, duplicate)).toHaveLength(1)
+  expect(compare(duplicate, overlapping)).toEqual([])
+  expect(compare(overlapping, narrowed)).toEqual([])
+  const mixed = { ...disabled, "a/c": "error" }
+  const partial = override(mixed, ["apps/docs/**"])
+  const full = override(mixed, [])
+  expect(compare(partial, full)).toHaveLength(1)
+  expect(compare(full, partial)).toHaveLength(1)
+})
+
 test("area promotion is monotonic, including a move from the literal config into full coverage", () => {
   const check = (before, after) => json("tools/oxlint/coverage.json", { r: before }, { r: after })
   expect(check("audit", [])).toEqual([])
@@ -73,6 +106,15 @@ test("only newly unexplained suppressions fail and fixture strings are inert", (
   expect(check("/* eslint-disable */")).toHaveLength(1)
   expect(check("// @effect-diagnostics-next-line lazyEffect:off\nfoo()")).toHaveLength(1)
   expect(check("// @ts-ignore\nfoo()")).toHaveLength(1)
+  expect(check("/// @ts-ignore\nfoo()")).toHaveLength(1)
+  expect(check("/// @ts-nocheck\nfoo()")).toHaveLength(1)
+  expect(check("/** @ts-nocheck */\nfoo()")).toEqual([])
+  expect(check("/* @ts-nocheck */\nfoo()")).toEqual([])
+  expect(check("foo()\n// @ts-nocheck\nbar()")).toEqual([])
+  expect(check("/** @ts-ignore */\nfoo()")).toHaveLength(1)
+  expect(check("/* prior note\n * @ts-expect-error */\nfoo()")).toHaveLength(1)
+  expect(check("/** @ts-expect-error invalid input */\nfoo()")).toEqual([])
+  expect(check("/**\n * @ts-ignore is forbidden here.\n */\nfoo()")).toEqual([])
   expect(check("// @ts-expect-error invalid input\nfoo()")).toEqual([])
   expect(check("const literal = '// eslint-disable'")).toEqual([])
   expect(check("// oxlint-disable-next-line rule -- adapter requires a callback\ncall()")).toEqual([])
