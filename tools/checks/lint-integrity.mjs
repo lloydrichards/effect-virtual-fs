@@ -91,7 +91,7 @@ function jsonPolicy(file, source, required, exceptions) {
   } else compiler(config, required, exceptions)
 }
 
-function oxlint(tree, required, exceptions, promoted) {
+function oxlint(tree, required, exceptions, protectedFiles, promoted) {
   const entries = (node) => ts.isArrayLiteralExpression(node) ? node.elements : [node]
 
   function visit(node) {
@@ -119,8 +119,15 @@ function oxlint(tree, required, exceptions, promoted) {
           target.add(declaration)
 
           // Two overrides can share a file glob and enforce different rules.
-          if (excluded) {
-            for (const pattern of entries(excluded)) exceptions.add(declaration + " excludeFiles " + render(pattern))
+          const patterns = new Set(excluded ? entries(excluded).map(render) : [])
+
+          if (target === exceptions) {
+            // Distinct globs can protect the same file. Keep each override's exclusions together.
+            const groups = protectedFiles.get(declaration) ?? []
+            groups.push(patterns)
+            protectedFiles.set(declaration, groups)
+          } else {
+            for (const pattern of patterns) exceptions.add(declaration + " excludeFiles " + pattern)
           }
         }
       }
@@ -149,7 +156,11 @@ function directives(tree, exceptions) {
   function comment(start, end) {
     if (seen.has(start)) return
     seen.add(start)
-    const text = tree.text.slice(start, end).replace(/^\/[/*]|\*\/$/g, "").trim()
+    const raw = tree.text.slice(start, end)
+    // TypeScript also reads triple-slash directives and the last line of a block comment.
+    const last = raw.slice(raw.lastIndexOf("\n") + 1).trimStart()
+    const directiveLine = raw.startsWith("//") ? raw.replace(/^\/\/\/?/, "") : last.replace(/^[*/]+/, "")
+    const text = (/^\s*@ts-/.test(directiveLine) ? directiveLine : raw.slice(2)).replace(/\*\/$/, "").trim()
 
     const match =
       /^(?:(?:eslint|oxlint)-disable(?:-next-line|-line)?|@effect-diagnostics(?:-next-line)?|@ts-(?:ignore|nocheck|expect-error))\b/
@@ -157,6 +168,8 @@ function directives(tree, exceptions) {
 
     if (!match) return
     const directive = match[0]
+
+    if (directive === "@ts-nocheck" && tree.checkJsDirective?.end !== end) return
     const [targets, reason] = text.slice(directive.length).trim().split(/\s+--\s+/, 2)
     const negative = directive === "@ts-expect-error"
 
@@ -189,6 +202,7 @@ function directives(tree, exceptions) {
 function policy(file, source, promoted = {}) {
   const required = new Set()
   const exceptions = new Set()
+  const protectedFiles = new Map()
 
   if (file.endsWith(".json")) jsonPolicy(file, source, required, exceptions)
   else if (
@@ -200,7 +214,7 @@ function policy(file, source, promoted = {}) {
 
     if (file === "oxlint.config.ts") {
       if (tree.parseDiagnostics.length) throw new Error("Cannot read Oxlint config")
-      oxlint(tree, required, exceptions, promoted)
+      oxlint(tree, required, exceptions, protectedFiles, promoted)
     }
 
     if (file === "tools/checks/validate.mjs") {
@@ -218,7 +232,7 @@ function policy(file, source, promoted = {}) {
     directives(tree, exceptions)
   }
 
-  return { required, exceptions }
+  return { required, exceptions, protectedFiles }
 }
 
 export function regressions(file, before, after, promoted = {}) {
@@ -234,6 +248,17 @@ export function regressions(file, before, after, promoted = {}) {
 
   for (const item of head.exceptions) {
     if (!base.exceptions.has(item)) issues.push("Added exception " + item)
+  }
+
+  for (const [declaration, groups] of head.protectedFiles) {
+    const previous = base.protectedFiles.get(declaration)
+
+    if (!previous) continue
+
+    // Each surviving exemption must be at least as narrow as one of the old exemptions.
+    if (groups.some((patterns) => !previous.some((old) => old.isSubsetOf(patterns)))) {
+      issues.push("Expanded exception " + declaration + " lost exclusions")
+    }
   }
 
   return issues
