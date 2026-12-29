@@ -4,6 +4,7 @@ import { unixNanoFromNanoseconds as nano } from "@effect-vfs/effect-preview/Date
 import { cleanupError, resumeAllocator } from "@effect-vfs/effect-preview/internal/durableStorage"
 import { unsafeFromOwnedRecords } from "@effect-vfs/effect-preview/internal/ownedCapture"
 import { ByteSize, Data, Effect, Exit, Option, Order, Predicate, Result, Schema, Scope, Stream } from "effect"
+import * as Arr from "effect/Array"
 import * as Clock from "effect/Clock"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Hex from "effect/encoding/Hex"
@@ -1158,11 +1159,11 @@ const wrapCaller = (
   caller: P.VirtualFileSystem,
   limits: V.VolumeLimits,
   inherited: ReadonlyArray<Boundary> = [],
-  rootChain: ReadonlyArray<bigint> = [1n],
+  rootChain: Arr.NonEmptyReadonlyArray<bigint> = [1n],
   identity?: V.RootCallerOptions["identity"],
   cwdIno = 1n
 ): V.Caller => {
-  const rootIno = rootChain[rootChain.length - 1]!
+  const rootIno = Arr.lastNonEmpty(rootChain)
 
   const alive = Effect.gen(function*() {
     yield* checkRoots(runtime, inherited)
@@ -2621,7 +2622,7 @@ const wrapCaller = (
           const end = Math.min(checked.length + 16, refs.length)
 
           do {
-            checked.push(yield* fs.stat(refs[checked.length]!))
+            checked.push(yield* fs.stat(Arr.getUnsafe(refs, checked.length)))
           } while (checked.length < end && !runtime.gate.contended && runtime.pending.length === 0)
         })
       )
@@ -2995,8 +2996,13 @@ const snapshot = Effect.fnUntraced(function*(owner: P.Owner) {
   )
 
   for (const r of input) {
+    const parent = Predicate.isTagged(r, "root") ? State.ROOT_INO : ids.get(r.parentId)
+
+    if (parent === undefined) return yield* Effect.die(new Error("Missing capture parent"))
+    const link = { parent, name: Predicate.isTagged(r, "root") ? "" : Hex.encode(Path.toBytes(r.name)) }
+
     if (Predicate.isTagged(r, "alias")) {
-      linksById.get(r.targetId)?.push({ parent: ids.get(r.parentId)!, name: Hex.encode(Path.toBytes(r.name)) })
+      linksById.get(r.targetId)?.push(link)
 
       continue
     }
@@ -3016,10 +3022,6 @@ const snapshot = Effect.fnUntraced(function*(owner: P.Owner) {
         birthtimeNs: m.birthtime
       }
     }
-
-    const link = Predicate.isTagged(r, "root")
-      ? { parent: State.ROOT_INO, name: "" }
-      : { parent: ids.get(r.parentId)!, name: Hex.encode(Path.toBytes(r.name)) }
 
     if (Predicate.isTagged(r, "root") || Predicate.isTagged(r, "directory")) {
       specs.push({ ...common, kind: "directory", ...link })
