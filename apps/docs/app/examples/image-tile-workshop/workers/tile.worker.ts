@@ -11,10 +11,12 @@ const handlers = TileRpc.toLayer({
   renderTile: Effect.fnUntraced(function*({ bounds, source, filter }) {
     const canvas = yield* makeCanvas(bounds.width, bounds.height)
     const context = yield* canvasContext(canvas)
-    const pixels = filterTile(source, bounds, filter)
 
     yield* Effect.try({
-      try: () => context.putImageData(new ImageData(pixels, bounds.width, bounds.height), 0, 0),
+      try: () => {
+        const pixels = filterTile(source, bounds, filter)
+        context.putImageData(new ImageData(pixels, bounds.width, bounds.height), 0, 0)
+      },
       catch: workshopError
     })
 
