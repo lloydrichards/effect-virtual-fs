@@ -1,5 +1,7 @@
 // Synchronous HMAC keeps reference-key methods free of Crypto service requirements.
 
+import { byteAt } from "./bytes.js"
+
 const BLOCK_BYTES = 64
 
 const ROUND_CONSTANTS = new Uint32Array([
@@ -73,6 +75,14 @@ const INITIAL_STATE = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527
 
 const rotr = (value: number, bits: number): number => (value >>> bits) | (value << (32 - bits))
 
+const wordAt = (words: Int32Array | Uint32Array, index: number): number => {
+  const word = words[index]
+
+  if (word === undefined) throw new RangeError(`Missing word at index ${index}`)
+
+  return word
+}
+
 const sha256 = (message: Uint8Array): Uint8Array => {
   const padded = new Uint8Array(Math.ceil((message.length + 9) / BLOCK_BYTES) * BLOCK_BYTES)
   padded.set(message)
@@ -87,25 +97,25 @@ const sha256 = (message: Uint8Array): Uint8Array => {
     for (let t = 0; t < 16; t++) schedule[t] = view.getUint32(block + t * 4)
 
     for (let t = 16; t < 64; t++) {
-      const w15 = schedule[t - 15]!
-      const w2 = schedule[t - 2]!
+      const w15 = wordAt(schedule, t - 15)
+      const w2 = wordAt(schedule, t - 2)
       const s0 = rotr(w15, 7) ^ rotr(w15, 18) ^ (w15 >>> 3)
       const s1 = rotr(w2, 17) ^ rotr(w2, 19) ^ (w2 >>> 10)
-      schedule[t] = (schedule[t - 16]! + s0 + schedule[t - 7]! + s1) | 0
+      schedule[t] = (wordAt(schedule, t - 16) + s0 + wordAt(schedule, t - 7) + s1) | 0
     }
 
-    let a = state[0]!
-    let b = state[1]!
-    let c = state[2]!
-    let d = state[3]!
-    let e = state[4]!
-    let f = state[5]!
-    let g = state[6]!
-    let h = state[7]!
+    let a = wordAt(state, 0)
+    let b = wordAt(state, 1)
+    let c = wordAt(state, 2)
+    let d = wordAt(state, 3)
+    let e = wordAt(state, 4)
+    let f = wordAt(state, 5)
+    let g = wordAt(state, 6)
+    let h = wordAt(state, 7)
 
     for (let t = 0; t < 64; t++) {
-      const t1 = (h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + ROUND_CONSTANTS[t]!
-        + schedule[t]!) | 0
+      const t1 = (h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + wordAt(ROUND_CONSTANTS, t)
+        + wordAt(schedule, t)) | 0
 
       const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0
 
@@ -120,21 +130,21 @@ const sha256 = (message: Uint8Array): Uint8Array => {
     }
 
     state.set([
-      state[0]! + a,
-      state[1]! + b,
-      state[2]! + c,
-      state[3]! + d,
-      state[4]! + e,
-      state[5]! + f,
-      state[6]! + g,
-      state[7]! + h
+      wordAt(state, 0) + a,
+      wordAt(state, 1) + b,
+      wordAt(state, 2) + c,
+      wordAt(state, 3) + d,
+      wordAt(state, 4) + e,
+      wordAt(state, 5) + f,
+      wordAt(state, 6) + g,
+      wordAt(state, 7) + h
     ])
   }
 
   const digest = new Uint8Array(32)
   const out = new DataView(digest.buffer)
 
-  for (let word = 0; word < 8; word++) out.setUint32(word * 4, state[word]!)
+  for (const [index, word] of state.entries()) out.setUint32(index * 4, word)
 
   return digest
 }
@@ -164,7 +174,7 @@ export const sameTag = (left: Uint8Array, right: Uint8Array): boolean => {
 
   let difference = 0
 
-  for (let index = 0; index < left.length; index++) difference |= left[index]! ^ right[index]!
+  for (let index = 0; index < left.length; index++) difference |= byteAt(left, index) ^ byteAt(right, index)
 
   return difference === 0
 }

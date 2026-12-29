@@ -1,12 +1,21 @@
 import * as Effect from "effect/Effect"
 import * as Order from "effect/Order"
 
+/** @internal */
+export const byteAt = (bytes: Uint8Array, index: number): number => {
+  const byte = bytes[index]
+
+  if (byte === undefined) throw new RangeError(`Missing byte at offset ${index}`)
+
+  return byte
+}
+
 const compareBytes = (left: Uint8Array, right: Uint8Array): -1 | 0 | 1 => {
   const length = Math.min(left.length, right.length)
 
   for (let index = 0; index < length; index++) {
-    const l = left[index]!
-    const r = right[index]!
+    const l = byteAt(left, index)
+    const r = byteAt(right, index)
 
     if (l !== r) return l < r ? -1 : 1
   }
