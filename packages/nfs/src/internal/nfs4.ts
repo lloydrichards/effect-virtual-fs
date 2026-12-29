@@ -14,7 +14,7 @@ import * as Scope from "effect/Scope"
 import * as Semaphore from "effect/Semaphore"
 import type * as Types from "effect/Types"
 import { InvalidFilehandleError, InvalidNameError, type NfsExport, validateName } from "./export.js"
-import { type LockRange, lockRange, lockRangeBetween, overlaps } from "./lockRanges.js"
+import { deniedRange, type LockRange, lockRange, lockRangeBetween, overlaps, sameRange } from "./lockRanges.js"
 import { type CompoundCall, type Connection, RpcPolicyDenied } from "./rpc.js"
 import {
   type DecodeLimits,
@@ -2476,7 +2476,7 @@ export const makeNfs4Handler = (
 
         for (const entry of state.ranges) {
           if (overlaps(entry.range, range) && (WRITE_LOCK_TYPES.has(type) || WRITE_LOCK_TYPES.has(entry.type))) {
-            return { state, entry }
+            return { state, type: entry.type, ...deniedRange(entry.range, range) }
           }
         }
       }
@@ -2486,13 +2486,13 @@ export const makeNfs4Handler = (
 
     const deniedLock = (
       code: number,
-      conflict: { state: LockState; entry: HeldRange }
+      conflict: { state: LockState; type: number; offset: bigint; length: bigint }
     ): Effect.Effect<ResultPart, XdrEncodeError> =>
       Effect.map(
         encodeStatusBody(options.limits, [
-          field(XdrCodec.uint64, conflict.entry.range.offset),
-          field(XdrCodec.uint64, conflict.entry.range.length),
-          field(XdrCodec.uint32, conflict.entry.type),
+          field(XdrCodec.uint64, conflict.offset),
+          field(XdrCodec.uint64, conflict.length),
+          field(XdrCodec.uint32, conflict.type),
           field(XdrCodec.uint64, conflict.state.client.id),
           field(XdrCodec.opaque(), conflict.state.owner)
         ]),
@@ -5003,8 +5003,7 @@ export const makeNfs4Handler = (
                         lock.ranges.some((entry, index) => {
                           const next = ownNext[index]
 
-                          return next === undefined || entry.range.offset !== next.range.offset ||
-                            entry.range.end !== next.range.end || entry.type !== next.type
+                          return next === undefined || !sameRange(entry.range, next.range) || entry.type !== next.type
                         })
 
                       lockCount = nextCount
