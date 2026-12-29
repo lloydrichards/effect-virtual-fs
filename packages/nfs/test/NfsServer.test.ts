@@ -218,6 +218,16 @@ const authSysCredential = Effect.fnUntraced(function*(uid: number) {
   return yield* writer.finish
 })
 
+const firstRecord = (records: ReadonlyArray<Uint8Array>): Uint8Array => {
+  const [record] = records
+  assert.isDefined(record, "expected an RPC record")
+
+  return record
+}
+
+const transactionId = (record: Uint8Array): number =>
+  new DataView(record.buffer, record.byteOffset, record.byteLength).getUint32(0)
+
 /** Skips the RPC accepted-reply header and returns a reader positioned at the COMPOUND result. */
 const compoundReply = Effect.fnUntraced(function*(record: Uint8Array) {
   const reader = replyReader(record)
@@ -1285,9 +1295,9 @@ it.layer(NodeCrypto.layer)("NfsServer", (it) => {
           ], credential)
         })
 
-        const allowed = (yield* exchange({ port: tcpPort(server) }, yield* request(81, 1000)))[0]!
-        const deniedByPolicy = (yield* exchange({ port: tcpPort(server) }, yield* request(82, 2000)))[0]!
-        const deniedByLimit = (yield* exchange({ port: tcpPort(server) }, yield* request(83, 3000)))[0]!
+        const allowed = firstRecord(yield* exchange({ port: tcpPort(server) }, yield* request(81, 1000)))
+        const deniedByPolicy = firstRecord(yield* exchange({ port: tcpPort(server) }, yield* request(82, 2000)))
+        const deniedByLimit = firstRecord(yield* exchange({ port: tcpPort(server) }, yield* request(83, 3000)))
 
         const fields = Effect.fnUntraced(function*(bytes: Uint8Array) {
           const reader = replyReader(bytes)
@@ -1333,13 +1343,7 @@ it.layer(NodeCrypto.layer)("NfsServer", (it) => {
         )
 
         assert.deepStrictEqual(
-          responses.map((response) =>
-            new DataView(
-              response.buffer,
-              response.byteOffset,
-              response.byteLength
-            ).getUint32(0)
-          ),
+          responses.map(transactionId),
           [91, 92]
         )
 
@@ -1350,14 +1354,7 @@ it.layer(NodeCrypto.layer)("NfsServer", (it) => {
         )
         yield* awaitRejectedConnection(tcpPort(first), oversizedMarker)
         const afterMalformed = yield* exchange({ port: tcpPort(first) }, yield* rpcNull(93))
-        assert.strictEqual(
-          new DataView(
-            afterMalformed[0]!.buffer,
-            afterMalformed[0]!.byteOffset,
-            afterMalformed[0]!.byteLength
-          ).getUint32(0),
-          93
-        )
+        assert.strictEqual(transactionId(firstRecord(afterMalformed)), 93)
         yield* Scope.close(firstScope, Exit.void)
 
         const secondScope = yield* Scope.make()
@@ -1403,19 +1400,19 @@ it.layer(NodeCrypto.layer)("NfsServer", (it) => {
       const owner = yield* openConnection(tcpPort(server))
       const stranger = yield* openConnection(tcpPort(server))
 
-      const clientReply = (yield* owner.send(yield* rpcCompound(1, [exchangeId("owner")])))[0]!
+      const clientReply = firstRecord(yield* owner.send(yield* rpcCompound(1, [exchangeId("owner")])))
       const client = yield* (yield* afterHeader(clientReply)).read(Xdr.uint64)
-      const sessionReply = (yield* owner.send(yield* rpcCompound(2, [createSession(client)])))[0]!
+      const sessionReply = firstRecord(yield* owner.send(yield* rpcCompound(2, [createSession(client)])))
       const session = yield* (yield* afterHeader(sessionReply)).read(Xdr.fixedOpaque(16))
 
       // The stranger socket presents a valid session id it never carried. If every socket shared
       // one Connection this would answer NFS4_OK.
       const refused = yield* stranger.send(yield* rpcCompound(3, [destroySession(session)]))
-      assert.strictEqual(yield* firstOperationStatus(refused[0]!), Status.CONN_NOT_BOUND_TO_SESSION)
+      assert.strictEqual(yield* firstOperationStatus(firstRecord(refused)), Status.CONN_NOT_BOUND_TO_SESSION)
 
       // The socket that created the session may destroy it.
       const accepted = yield* owner.send(yield* rpcCompound(4, [destroySession(session)]))
-      assert.strictEqual(yield* firstOperationStatus(accepted[0]!), Status.OK)
+      assert.strictEqual(yield* firstOperationStatus(firstRecord(accepted)), Status.OK)
 
       yield* owner.close
       yield* stranger.close
@@ -1438,7 +1435,7 @@ it.layer(NodeCrypto.layer)("NfsServer", (it) => {
 
       const held = yield* openConnection(tcpPort(server))
       const answered = yield* held.send(yield* rpcNull(1))
-      assert.strictEqual(new DataView(answered[0]!.buffer, answered[0]!.byteOffset, 4).getUint32(0), 1)
+      assert.strictEqual(transactionId(firstRecord(answered)), 1)
 
       // Without an explicit refusal this connection is accepted and then abandoned, so it never
       // closes and this times out rather than failing an assertion.
@@ -1451,7 +1448,7 @@ it.layer(NodeCrypto.layer)("NfsServer", (it) => {
 
       // The permit is still held, so the server keeps serving the connection that has it.
       const stillServing = yield* held.send(yield* rpcNull(3))
-      assert.strictEqual(new DataView(stillServing[0]!.buffer, stillServing[0]!.byteOffset, 4).getUint32(0), 3)
+      assert.strictEqual(transactionId(firstRecord(stillServing)), 3)
 
       // Shutting down while a connection is still live must not hang waiting on it.
       yield* Scope.close(scope, Exit.void).pipe(
@@ -1489,7 +1486,7 @@ it.layer(NodeCrypto.layer)("NfsServer", (it) => {
         })
 
         const identity = yield* client.send(yield* rpcCompound(1, [exchangeId]))
-        const idReader = yield* compoundReply(identity[0]!)
+        const idReader = yield* compoundReply(firstRecord(identity))
         yield* idReader.read(Xdr.uint32)
         yield* idReader.read(Xdr.string())
         yield* skipWords(idReader, 3)
@@ -1520,7 +1517,7 @@ it.layer(NodeCrypto.layer)("NfsServer", (it) => {
             })])
         )
 
-        const sessionReader = yield* compoundReply(created[0]!)
+        const sessionReader = yield* compoundReply(firstRecord(created))
         yield* sessionReader.read(Xdr.uint32)
         yield* sessionReader.read(Xdr.string())
         yield* skipWords(sessionReader, 3)
@@ -1620,11 +1617,12 @@ it.layer(NodeCrypto.layer)("NfsServer", (it) => {
           ])
         )
 
-        assert.strictEqual(yield* firstOperationStatus(after[0]!), Status.OK)
+        const afterProbe = firstRecord(after)
+        assert.strictEqual(yield* firstOperationStatus(afterProbe), Status.OK)
 
         // And the server accepted that reply as a working callback path: sr_status_flags is clear
         // rather than carrying SEQ4_STATUS_CB_PATH_DOWN_SESSION.
-        const status = yield* compoundReply(after[0]!)
+        const status = yield* compoundReply(afterProbe)
         yield* status.read(Xdr.uint32)
         yield* status.read(Xdr.string())
         yield* skipWords(status, 3)
