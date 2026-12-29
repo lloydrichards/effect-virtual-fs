@@ -58,7 +58,8 @@ Ported from [effect-atproto e92e9cd4](https://github.com/lloydrichards/effect-at
 The local lifetime, redaction, concurrency and retry-filter checks share its import and static-value analysis.
 We removed XRPC matching, adapted indexed access to the VFS compiler policy and retained the existing tagged-value helpers.
 The local runtime includes only the helpers these rules use. Stream checks distinguish idle timeouts from termination.
-The retry checks use the shared analysis of infinite limits.
+The retry checks account for Effect's default infinite schedule and omitted retry counts.
+Stream checks recognize periodic ticks and use the shared limit analysis for infinite take counts.
 The failure and retry rules draw from K-Mistele/anti-slop at `82550e3682368fc31b4490c3891f6c6c8e07436c`.
 The generator throw check is based on mpsuesser/oxlint-plugin-effect at `3d2203ac73295da5a6242ec7c85c51856e87e861`.
 
