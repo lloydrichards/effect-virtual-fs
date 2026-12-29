@@ -37,9 +37,13 @@ export const attachStore = (
         const ino = State.Ino(Number(node.id))
         const names = links.get(node.id) ?? []
 
+        const nodeRevision = changed.has(node.id) ? revision : State.getNode(committed, ino)?.revision
+
+        if (nodeRevision === undefined) return yield* Effect.die(new Error("Missing prior node"))
+
         const common = {
           ino,
-          revision: changed.has(node.id) ? revision : State.getNode(committed, ino)!.revision,
+          revision: nodeRevision,
           metadata: {
             mode: node.mode,
             uid: node.uid,
