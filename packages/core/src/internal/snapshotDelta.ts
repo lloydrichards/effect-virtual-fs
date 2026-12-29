@@ -182,10 +182,16 @@ const changesIssue = (changes: ReadonlyArray<Change>): Schema.FilterIssue | unde
     if (Change.guards.Added(change) && root) return at([index], "the root is never added")
 
     if (Change.guards.Updated(change)) {
-      const positions = change.differences.map((field) => differenceOrder.indexOf(field))
+      let last = -1
 
-      if (positions.some((position, place) => place > 0 && position <= positions[place - 1]!)) {
-        return at([index, "differences"], "differences are listed once each in their canonical order")
+      for (const field of change.differences) {
+        const position = differenceOrder.indexOf(field)
+
+        if (position <= last) {
+          return at([index, "differences"], "differences are listed once each in their canonical order")
+        }
+
+        last = position
       }
 
       if (change.differences.includes("kind") !== (change.beforeKind !== change.afterKind)) {
@@ -459,7 +465,7 @@ export const lookup = (
 export const valueEntries = (directory: DirectoryNode) => directory.entries
 
 // Equal digests skip a subtree; hard-link groups still need a separate path comparison.
-const compare = (base: Side, target: Side): ReadonlyArray<Change> => {
+const compare = (base: Side, target: Side): Result.Result<ReadonlyArray<Change>, ImageFailure> => {
   const changes: Array<{ readonly path: Uint8Array; readonly change: Change }> = []
   const listed = new Set<string>()
   const pending: Array<readonly [Uint8Array, Node | undefined, Node | undefined]> = []
@@ -502,8 +508,11 @@ const compare = (base: Side, target: Side): ReadonlyArray<Change> => {
 
   pending.push([ROOT_PATH, getNode(base.value, ROOT_INO), getNode(target.value, ROOT_INO)])
 
-  while (pending.length > 0) {
-    const [path, before, after] = pending.pop()!
+  while (true) {
+    const next = pending.pop()
+
+    if (next === undefined) break
+    const [path, before, after] = next
     const pathKey = key(path)
 
     if (base.groupOf.has(pathKey) || target.groupOf.has(pathKey)) listed.add(pathKey)
@@ -542,14 +551,19 @@ const compare = (base: Side, target: Side): ReadonlyArray<Change> => {
         listed.add(pathKey)
 
         if (groupAt(base, pathKey) === groupAt(target, pathKey)) continue
-        const before = lookup((ino) => getNode(base.value, ino), valueEntries, path)!.node
-        const after = lookup((ino) => getNode(target.value, ino), valueEntries, path)!.node
+        const before = lookup((ino) => getNode(base.value, ino), valueEntries, path)?.node
+        const after = lookup((ino) => getNode(target.value, ino), valueEntries, path)?.node
+
+        if (before === undefined || after === undefined) {
+          return Result.fail(imageFailure(OPERATION, "InvalidStructure", { field: "hardLinks" }))
+        }
+
         updated(path, before, after, ["hardLinks"])
       }
     }
   }
 
-  return changes.sort(Order.mapInput(bytesOrder, (entry) => entry.path)).map(({ change }) => change)
+  return Result.succeed(changes.sort(Order.mapInput(bytesOrder, (entry) => entry.path)).map(({ change }) => change))
 }
 
 /** @internal */
@@ -665,10 +679,13 @@ export const fold = (
     Change.guards.Updated(change) && change.beforeKind === "directory" && change.afterKind === "directory"
 
   for (let index = placed.length - 1; index >= 0; index--) {
-    const { change, pathKey } = placed[index]!
+    const { change, pathKey } = Arr.getUnsafe(placed, index)
 
     if (Change.guards.Added(change) || inPlace(change)) continue
-    const { name, node, parent } = before.get(pathKey)!
+    const found = before.get(pathKey)
+
+    if (found === undefined) return fail(index)
+    const { name, node, parent } = found
     editable(parent).delete(name)
     entries--
     const current = get(node.ino)
@@ -689,7 +706,7 @@ export const fold = (
       continue
     }
 
-    const size = payloadOf(current)!.length
+    const size = current.kind === "file" ? current.data.length : current.target.length
     put(current.ino, undefined)
     removed.add(current.ino)
     records--
@@ -706,7 +723,8 @@ export const fold = (
     if (!DeltaNode.guards.link(node)) written++
 
     if (inPlace(change)) {
-      const current = get(before.get(pathKey)!.node.ino)
+      const found = before.get(pathKey)
+      const current = found === undefined ? undefined : get(found.node.ino)
 
       if (current?.kind !== "directory" || !DeltaNode.guards.directory(node)) return fail(index)
       put(current.ino, { ...current, metadata: { ...current.metadata, ...node.metadata }, revision })
@@ -715,7 +733,9 @@ export const fold = (
       continue
     }
 
-    const name = splitNames(path).at(-1)!
+    const name = splitNames(path).at(-1)
+
+    if (name === undefined) return fail(index)
     const parentPath = path.subarray(0, Math.max(1, path.length - name.length / 2 - 1))
     const parent = lookup(get, entriesOf, parentPath)?.node
 
@@ -794,8 +814,11 @@ export const fold = (
 
   for (const { change, index, pathKey } of placed) {
     if (!Change.guards.Updated(change)) continue
-    const was = before.get(pathKey)!.node
-    const now = get(after.get(pathKey)!)!
+    const was = before.get(pathKey)?.node
+    const ino = after.get(pathKey)
+    const now = ino === undefined ? undefined : get(ino)
+
+    if (was === undefined || now === undefined) return fail(index)
     const found = differencesOf(was, now, baseGroup(was.ino, pathKey) !== targetGroup(now.ino, pathKey))
 
     if (found.length !== change.differences.length || found.some((field, at) => field !== change.differences[at])) {
@@ -819,7 +842,9 @@ export const fold = (
     if (node === undefined) dirty.delete(ino)
 
     while (node !== undefined && node.ino !== ROOT_INO) {
-      const parent: Ino = node.kind === "directory" ? node.parent : node.links[0]!.parent
+      const parent: Ino | undefined = node.kind === "directory" ? node.parent : node.links[0]?.parent
+
+      if (parent === undefined) return Result.fail(imageFailure(OPERATION, "InvalidStructure", { field: "parent" }))
       dirty.add(node.ino)
 
       if (dirty.has(parent)) break
@@ -960,7 +985,10 @@ export const diffSnapshots = Effect.fnUntraced(function*(base: Snapshot, target:
 
 /** @internal */
 export const diffIdentified = (before: Side, after: Side, limits: DeltaBudget) => {
-  const changes = compare(before, after)
+  const compared = compare(before, after)
+
+  if (Result.isFailure(compared)) return Result.fail(compared.failure)
+  const changes = compared.success
 
   if (changes.length > limits.records) {
     return Result.fail(imageFailure(OPERATION, "LimitExceeded", { field: "deltaRecords" }))
