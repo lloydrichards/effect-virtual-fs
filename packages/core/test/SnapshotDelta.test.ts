@@ -948,8 +948,10 @@ describe("delta fixtures", () => {
     const [added] = source.changes
     assert.isDefined(added)
     assert.strictEqual(added._tag, "Added")
+    assert.isDefined(added.node)
+    assert.strictEqual(added.node._tag, "file")
 
-    return added
+    return { ...added, node: added.node }
   }
 
   const encodeDocument = (value: typeof Schema.Unknown.Type): Uint8Array => encoder.encode(JSON.stringify(value))
@@ -1005,7 +1007,6 @@ describe("delta fixtures", () => {
         const source = document(encoded)
         const added = singleAddition(source)
         const node = added.node
-        assert.isDefined(node)
 
         const encodingCases = [
           [{ ...source, base: "A" }, "digest"],
