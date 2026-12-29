@@ -3539,6 +3539,67 @@ describe("Locks over TCP", () => {
         )
       }).pipe(Effect.provide(Testing.layer())))
 
+    it.effect("releases the final uint64 offset without extending the retained prefix through EOF", () =>
+      Effect.gen(function*() {
+        const caller = yield* Vfs.Caller
+        yield* caller.writeFile("/file", new Uint8Array([1]), { access: "write", create: "exclusive" })
+
+        const handler = yield* wireClient(caller, { writable: true, limits: { ...limits, maxLocks: 1 } })
+        const holder = yield* startSession(handler, "holder")
+        const other = yield* startSession(handler, "other")
+
+        const opened = yield* parseOpen(
+          yield* handler.send(
+            yield* call([
+              sequence(holder.session, 1),
+              operation(Operation.PUTROOTFH),
+              openReadOnly(holder.client, "file"),
+              operation(Operation.GETFH)
+            ])
+          )
+        )
+
+        const putfh = Effect.fnUntraced(function*(writer: RequestWriter) {
+          yield* writer.write(Xdr.uint32, Operation.PUTFH)
+          yield* writer.write(Xdr.opaque(), opened.filehandle)
+        })
+
+        const onFile = Effect.fnUntraced(function*(session: Uint8Array, id: number, request: WriteOperation) {
+          return yield* handler.send(yield* call([sequence(session, id), putfh, request]))
+        })
+
+        const max = 0xffff_ffff_ffff_ffffn
+
+        const probe = (id: number, offset: bigint, length: bigint) =>
+          onFile(other.session, id, lockTest(other.client, "probe", offset, length, 2))
+
+        const held = yield* resultStateid(
+          yield* onFile(holder.session, 2, lock(opened.stateid, holder.client, "reader", 0n, max)),
+          Operation.LOCK
+        )
+
+        const owner = { type: 1, client: holder.client, owner: "reader" }
+        assert.deepStrictEqual(yield* denied(yield* probe(1, max, max), Operation.LOCKT), {
+          ...owner,
+          offset: 0n,
+          length: max
+        })
+        yield* resultStateid(yield* onFile(holder.session, 3, unlock(held, max, max)), Operation.LOCKU)
+        assert.strictEqual((yield* statuses(yield* probe(2, max, max))).status, Status.OK)
+
+        // The retained [0, max) has no single wire length. Both ends still conflict.
+        assert.deepStrictEqual(yield* denied(yield* probe(3, 0n, 1n), Operation.LOCKT), {
+          ...owner,
+          offset: 0n,
+          length: max - 1n
+        })
+        assert.deepStrictEqual(yield* denied(yield* probe(4, max - 1n, 1n), Operation.LOCKT), {
+          ...owner,
+          offset: max - 1n,
+          length: 1n
+        })
+      }).pipe(Effect.provide(Testing.layer())))
+
     it.effect("should report two-client read/write conflicts and permit disjoint ranges when two clients request overlapping or disjoint ranges", () =>
       Effect.gen(function*() {
         const caller = yield* Vfs.Caller
