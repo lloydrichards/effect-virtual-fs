@@ -8,6 +8,7 @@
     "core-bench",
     "core-tools",
     "demo-agent-tools",
+    "demo-agent-tools-test",
     "demo-alchemy",
     "demo-alchemy-test",
     "demo-alchemy-tools",

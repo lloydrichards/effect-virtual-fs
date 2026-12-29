@@ -18,7 +18,10 @@ describe("Code Mode workspaces", () => {
           `
           }), { concurrency: "unbounded" })
 
-        assert.notStrictEqual(results[0]!.runId, results[1]!.runId)
+        const [alpha, beta] = results
+        assert.isDefined(alpha)
+        assert.isDefined(beta)
+        assert.notStrictEqual(alpha.runId, beta.runId)
 
         for (const [index, result] of results.entries()) {
           assert.deepStrictEqual(
