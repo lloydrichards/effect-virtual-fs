@@ -137,13 +137,19 @@ export const workshopRetile = (context: BrowserCommandContext, base: string) =>
       const canvas = document.createElement("canvas")
       canvas.width = 17
       canvas.height = 13
-      const drawing = canvas.getContext("2d")!
+      const drawing = canvas.getContext("2d")
+
+      if (!drawing) throw new Error("Cannot draw the workshop fixture without a 2D context")
       drawing.fillStyle = "red"
       drawing.fillRect(0, 0, 8, 13)
       drawing.fillStyle = "blue"
       drawing.fillRect(8, 0, 9, 13)
 
-      return canvas.toDataURL().split(",")[1]!
+      const [, png] = canvas.toDataURL().split(",")
+
+      if (!png) throw new Error("The workshop fixture has no PNG data")
+
+      return png
     })
 
     await page.getByRole("button", { name: "Normal", exact: true }).click()
