@@ -4,6 +4,7 @@
  * @internal
  * @since 0.1.0
  */
+import * as Arr from "effect/Array"
 import * as ByteSize from "effect/ByteSize"
 import * as Effect from "effect/Effect"
 import { BudgetExceeded, type Kind, type Limits, type Meter, QueryFailure } from "./searchModel.js"
@@ -57,15 +58,14 @@ export const compile = Effect.fnUntraced(function*(
   const include: Array<Pattern> = []
   const exclude: Array<Pattern> = []
 
-  for (let sourceIndex = 0; sourceIndex < sources.length; sourceIndex++) {
-    const source = sources[sourceIndex]!
+  for (const [sourceIndex, source] of sources.entries()) {
     // Count scalar UTF-8 bytes before allocating expanded patterns.
     let sourceBytes = 0n
 
     for (const scalar of source) {
-      const point = scalar.codePointAt(0)!
+      const point = scalar.codePointAt(0)
 
-      if (point === 0 || point >= 0xd800 && point <= 0xdfff) {
+      if (point === undefined || point === 0 || point >= 0xd800 && point <= 0xdfff) {
         return yield* fail(source, "Patterns require Unicode scalar values without NUL")
       }
 
@@ -87,14 +87,13 @@ export const compile = Effect.fnUntraced(function*(
     const pending = [source]
     const expanded: Array<string> = []
 
-    while (pending.length > 0) {
-      const value = pending.pop()!
+    for (let value = pending.pop(); value !== undefined; value = pending.pop()) {
       const stack: Array<{ start: number; commas: Array<number> }> = []
       let choice: { start: number; end: number; commas: Array<number> } | undefined
       let inClass = false
 
       for (let i = 0; i < value.length; i++) {
-        const char = value[i]!
+        const char = value.charAt(i)
 
         if (++steps % 128 === 0) yield* Effect.yieldNow
 
@@ -110,7 +109,7 @@ export const compile = Effect.fnUntraced(function*(
         if (inClass) continue
 
         if (char === "{") stack.push({ start: i, commas: [] })
-        else if (char === "," && stack.length > 0) stack[stack.length - 1]!.commas.push(i)
+        else if (char === ",") stack.at(-1)?.commas.push(i)
         else if (char === "}") {
           const open = stack.pop()
 
@@ -137,7 +136,7 @@ export const compile = Effect.fnUntraced(function*(
 
         for (let i = boundaries.length - 2; i >= 0; i--) {
           pending.push(
-            value.slice(0, choice.start) + value.slice(boundaries[i]! + 1, boundaries[i + 1]) +
+            value.slice(0, choice.start) + value.slice(Arr.getUnsafe(boundaries, i) + 1, boundaries[i + 1]) +
               value.slice(choice.end + 1)
           )
         }
@@ -164,7 +163,7 @@ export const compile = Effect.fnUntraced(function*(
         const segment: Array<Token> = []
 
         for (let i = 0; i < scalars.length; i++) {
-          const scalar = scalars[i]!
+          const scalar = Arr.getUnsafe(scalars, i)
 
           if (++tokens > limits.maxTokens) return yield* fail(source, "Token limit exceeded", "maxTokens")
 
@@ -256,12 +255,14 @@ export const matches = Effect.fnUntraced(
         for (let i = 0; i <= scalars.length; i++) {
           yield* tick()
 
-          if (token.tag === "star") next[i] = previous[i]! || i > 0 && next[i - 1]!
+          if (token.tag === "star") next[i] = previous[i] === true || i > 0 && next[i - 1] === true
           else if (i > 0 && previous[i - 1]) {
             if (token.tag === "any") next[i] = true
             else if (token.tag === "literal") next[i] = token.value === scalars[i - 1]
             else {
-              const point = scalars[i - 1]!.codePointAt(0)!
+              const point = scalars[i - 1]?.codePointAt(0)
+
+              if (point === undefined) return yield* Effect.die(new Error("Missing character in glob input"))
               let found = false
 
               for (const atom of token.atoms) {
@@ -281,7 +282,7 @@ export const matches = Effect.fnUntraced(
         previous = next
       }
 
-      return previous[scalars.length]!
+      return previous[scalars.length] === true
     })
 
     const any = Effect.fnUntraced(function*(patterns: ReadonlyArray<Pattern>) {
@@ -298,8 +299,8 @@ export const matches = Effect.fnUntraced(
           for (let i = 0; i <= parts.length; i++) {
             yield* tick()
             next[i] = segment === "**"
-              ? previous[i]! || i > 0 && next[i - 1]!
-              : i > 0 && previous[i - 1]! && (yield* segmentMatches(segment, parts[i - 1]!))
+              ? previous[i] === true || i > 0 && next[i - 1] === true
+              : i > 0 && previous[i - 1] === true && (yield* segmentMatches(segment, Arr.getUnsafe(parts, i - 1)))
           }
 
           previous = next
