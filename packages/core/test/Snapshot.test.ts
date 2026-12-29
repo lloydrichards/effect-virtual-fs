@@ -304,6 +304,13 @@ describe("snapshots", () => {
             )
           }
 
+          const fileLink = (image: typeof original) => {
+            const [link] = image.nodes[1].links
+            assert.isDefined(link)
+
+            return link
+          }
+
           // A broken graph rule names the node that broke it.
           const graphMutations: Array<readonly [(image: typeof original) => void, string]> = [
             [(image) => {
@@ -316,16 +323,16 @@ describe("snapshots", () => {
               image.nodes[0].name = "Zg=="
             }, "nodes.0"],
             [(image) => {
-              image.nodes[1].links[0]!.parent = image.nodes[1].ino
+              fileLink(image).parent = image.nodes[1].ino
             }, "nodes.1.links.0.parent"],
             [(image) => {
-              image.nodes[1].links.push({ ...image.nodes[1].links[0]! })
+              image.nodes[1].links.push({ ...fileLink(image) })
             }, "nodes.1.links.1.name"],
             [(image) => {
-              image.nodes[1].links[0]!.name = "Lg=="
+              fileLink(image).name = "Lg=="
             }, "nodes.1.links.0.name"],
             [(image) => {
-              image.nodes[1].links[0]!.name = ""
+              fileLink(image).name = ""
             }, "nodes.1.links.0.name"],
             [(image) => {
               image.nodes[1].links = []
@@ -618,7 +625,8 @@ describe("snapshot entries", () => {
             "hardLink /z -> /a"
           ])
 
-          const data = entries[3]!
+          const data = entries[3]
+          assert.isDefined(data)
           assert.deepStrictEqual(data.kind === "file" && [data.bytes, data.metadata?.mode, data.metadata?.mtimeNs], [
             new Uint8Array([1, 2]),
             0o600,
