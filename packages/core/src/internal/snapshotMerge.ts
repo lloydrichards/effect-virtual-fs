@@ -2,8 +2,10 @@ import * as Arr from "effect/Array"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Order from "effect/Order"
+import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
+import { Order as bytePathOrder } from "../BytePath.js"
 import type { Snapshot } from "../Snapshot.js"
 import {
   type MergeConflict,
@@ -114,9 +116,9 @@ interface Input {
   readonly changes: ReadonlyMap<string, Change>
   readonly paths: ReadonlyMap<string, Uint8Array>
   readonly sorted: ReadonlyArray<string>
-  // Side-local inode of every changed path that is present in the side's tree.
-  readonly inoAt: ReadonlyMap<string, Ino>
-  readonly classes: ReadonlyMap<Ino, Class>
+  // All changed names of the same file or symlink share one class.
+  readonly classAt: ReadonlyMap<string, Class>
+  readonly classes: ReadonlyArray<Class>
   // Directories the side removed or replaced by another kind, as path keys.
   readonly eliminated: ReadonlyArray<string>
 }
@@ -125,10 +127,9 @@ interface Base {
   readonly value: VolumeState
   readonly identity: Merkle.Identity
   readonly side: Delta.Side
-  readonly paths: ReadonlyMap<string, Uint8Array>
+  readonly pathOf: (pathKey: string) => Uint8Array
   readonly nodeAt: (pathKey: string) => Node | undefined
-  // Every base name of an inode either side touched, as sorted path keys.
-  readonly namesOf: ReadonlyMap<Ino, ReadonlyArray<string>>
+  readonly touched: ReadonlyMap<Ino, Class>
 }
 
 interface ConflictRecord {
@@ -184,7 +185,7 @@ const bisect = (sorted: ReadonlyArray<string>, key: string) => {
   while (low < high) {
     const middle = (low + high) >>> 1
 
-    if (sorted[middle]! < key) low = middle + 1
+    if (Arr.getUnsafe(sorted, middle) < key) low = middle + 1
     else high = middle
   }
 
@@ -208,7 +209,6 @@ const lookupNode = (value: VolumeState, path: Uint8Array): Node | undefined =>
 const indexSide = (side: Side, document: Delta.Document, state: VolumeState, base: VolumeState): Input => {
   const changes = new Map<string, Change>()
   const paths = new Map<string, Uint8Array>()
-  const inoAt = new Map<string, Ino>()
   const members = new Map<Ino, { names: Array<string>; node: Node }>()
   const eliminated: Array<string> = []
 
@@ -223,20 +223,23 @@ const indexSide = (side: Side, document: Delta.Document, state: VolumeState, bas
     if (before?.kind === "directory" && after?.kind !== "directory") eliminated.push(pathKey)
 
     if (after === undefined || after.kind === "directory") continue
-    inoAt.set(pathKey, after.ino)
     const group = members.get(after.ino) ?? { names: [], node: after }
     group.names.push(pathKey)
     members.set(after.ino, group)
   }
 
   const sorted = Arr.sort(paths.keys(), Order.String)
-  const classes = new Map<Ino, Class>()
+  const classes: Array<Class> = []
+  const classAt = new Map<string, Class>()
 
   for (const [ino, group] of members) {
-    classes.set(ino, { ino, names: Arr.sort(group.names, Order.String), node: resolve(group.node) })
+    const cls = { ino, names: Arr.sort(group.names, Order.String), node: resolve(group.node) }
+    classes.push(cls)
+
+    for (const name of cls.names) classAt.set(name, cls)
   }
 
-  return { side, state, changes, paths, sorted, inoAt, classes, eliminated: Arr.sort(eliminated, Order.String) }
+  return { side, state, changes, paths, sorted, classAt, classes, eliminated: Arr.sort(eliminated, Order.String) }
 }
 
 const indexBase = (
@@ -261,19 +264,29 @@ const indexBase = (
     return node
   }
 
-  const namesOf = new Map<Ino, ReadonlyArray<string>>()
+  // Only verified changes, base aliases and explicit rename paths enter the merge.
+  const pathOf = (pathKey: string) => {
+    const path = paths.get(pathKey)
 
-  for (const [ino, group] of identity.groups) namesOf.set(ino, Arr.sort(group.map(Delta.key), Order.String))
+    if (path === undefined) throw new Error("Missing path in the verified merge index")
+
+    return path
+  }
+
+  const touched = new Map<Ino, Class>()
 
   for (const input of inputs) {
     for (const pathKey of input.sorted) {
       const node = nodeAt(pathKey)
 
-      if (node !== undefined && node.kind !== "directory" && !namesOf.has(node.ino)) namesOf.set(node.ino, [pathKey])
+      if (node === undefined || node.kind === "directory" || touched.has(node.ino)) continue
+      const group = identity.groups.get(node.ino)
+      const names = group === undefined ? [pathKey] : Arr.sort(group.map(Delta.key), Order.String)
+      touched.set(node.ino, { ino: node.ino, names, node: resolve(node) })
     }
   }
 
-  return { value, identity, side: Delta.side(value, identity), paths, nodeAt, namesOf }
+  return { value, identity, side: Delta.side(value, identity), pathOf, nodeAt, touched }
 }
 
 interface Combined {
@@ -359,15 +372,18 @@ const mergeNames = (
 }
 
 // Union-find over base inodes that any side's class ties together.
-const components = (base: Base, inputs: ReadonlyArray<Input>, touched: ReadonlySet<Ino>) => {
+const components = (base: Base, inputs: ReadonlyArray<Input>) => {
   const parent = new Map<Ino, Ino>()
 
   const find = (ino: Ino): Ino => {
     let root = ino
 
-    while (parent.get(root) !== undefined && parent.get(root) !== root) root = parent.get(root)!
+    while (true) {
+      const next = parent.get(root)
 
-    return root
+      if (next === undefined || next === root) return root
+      root = next
+    }
   }
 
   const union = (left: Ino, right: Ino) => {
@@ -377,14 +393,14 @@ const components = (base: Base, inputs: ReadonlyArray<Input>, touched: ReadonlyS
     if (a !== b) parent.set(a, b)
   }
 
-  for (const ino of touched) parent.set(ino, ino)
+  for (const ino of base.touched.keys()) parent.set(ino, ino)
 
   // Every name a class holds ties that class's base nodes together, and a name two sides give to different nodes
   // ties those nodes too, so a conflict on any of them keeps all of them at base.
   const byName = new Map<string, Ino>()
 
   for (const input of inputs) {
-    for (const cls of input.classes.values()) {
+    for (const cls of input.classes) {
       const inodes = cls.names.flatMap((name) => {
         const before = base.nodeAt(name)
 
@@ -415,12 +431,9 @@ interface Classified {
 
 const classify = (base: Base, ours: Input, theirs: Input): Classified => {
   const inputs = { ours, theirs }
-  const paths = new Map<string, Uint8Array>([...ours.paths, ...theirs.paths])
-  const union = Arr.sort(paths.keys(), Order.String)
+  const union = Arr.sort(new Set([...ours.paths.keys(), ...theirs.paths.keys()]), Order.String)
   const decisions = new Map<string, Decision>()
   const scopes: Array<Scope> = []
-
-  const changeAt = (side: Side, pathKey: string) => inputs[side].changes.get(pathKey)
 
   const open = (affected: Iterable<string>, records: ReadonlyArray<ConflictRecord>) => {
     scopes.push({
@@ -430,27 +443,15 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
     })
   }
 
-  // Base inodes either side touched, and how each side left them.
-  const touched = new Set<Ino>()
-
-  for (const input of [ours, theirs]) {
-    for (const pathKey of input.sorted) {
-      const before = base.nodeAt(pathKey)
-
-      if (before !== undefined && before.kind !== "directory") touched.add(before.ino)
-    }
-  }
-
   // Which base node a side's class is: the node whose name still carries its bytes, else the only node whose kept
   // names it holds. A class holding kept names of several nodes and none of their bytes is contested.
   const CONTESTED = Symbol("contested")
-  const ownerOf = new Map<Input, Map<Ino, Ino | typeof CONTESTED | undefined>>()
 
-  for (const input of [ours, theirs]) {
+  const ownersFor = (input: Input) => {
     const owners = new Map<Ino, Ino | typeof CONTESTED | undefined>()
     const kepts = new Map<Ino, ReadonlySet<Ino>>()
 
-    for (const cls of input.classes.values()) {
+    for (const cls of input.classes) {
       const keptOf = new Set<Ino>()
       const inheriting = new Set<Ino>()
 
@@ -485,18 +486,20 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
     owned.delete(CONTESTED)
     owned.delete(undefined)
 
-    for (const [ino, owner] of owners) {
-      if (owner !== CONTESTED) continue
-      const free = [...kepts.get(ino)!].filter((candidate) => !owned.has(candidate))
+    for (const [ino, kept] of kepts) {
+      if (owners.get(ino) !== CONTESTED) continue
+      const free = [...kept].filter((candidate) => !owned.has(candidate))
 
       if (free.length === 1) owners.set(ino, free[0])
     }
 
-    ownerOf.set(input, owners)
+    return owners
   }
 
-  const view = (input: Input, ino: Ino): View => {
-    const names = base.namesOf.get(ino)!
+  const ownerOf = { ours: ownersFor(ours), theirs: ownersFor(theirs) }
+
+  const view = (input: Input, original: Class): View => {
+    const { ino, names } = original
     const untouched = names.filter((name) => !input.changes.has(name))
 
     if (untouched.length === names.length) return View.Untouched()
@@ -508,9 +511,11 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
     })
 
     // A side that touched this node lists every name of it, so names it left alone still hold the base node.
-    if (untouched.length > 0) {
+    if (Arr.isArrayNonEmpty(untouched)) {
       if (kept.length > 0) return View.Ambiguous()
-      const node = lookupNode(input.state, base.paths.get(untouched[0]!)!)!
+      const node = lookupNode(input.state, base.pathOf(untouched[0]))
+
+      if (node === undefined) throw new Error("Missing unchanged node in a verified merge input")
 
       return View.Kept({ class: { ino: node.ino, names: untouched, node: resolve(node) } })
     }
@@ -520,8 +525,10 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
     let contested = false
 
     for (const name of kept) {
-      const cls = input.classes.get(input.inoAt.get(name)!)!
-      const owner = ownerOf.get(input)!.get(cls.ino)
+      const cls = input.classAt.get(name)
+
+      if (cls === undefined) throw new Error("Missing class for a retained merge name")
+      const owner = ownerOf[input.side].get(cls.ino)
 
       if (owner === CONTESTED) contested = true
       else if (owner === ino) candidates.set(cls.ino, cls)
@@ -531,44 +538,46 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
 
     if (candidates.size > 1) {
       // Several classes carry this node's names; the one still holding its bytes is the node, the rest are replacements.
-      const inheriting = [...candidates.values()].filter((cls) =>
-        cls.names.some((name) => kept.includes(name) && sameBytes(payloadOf(base.nodeAt(name)!), cls.node.payload))
-      )
+      const inheriting = [...candidates.values()].filter((cls) => sameBytes(original.node.payload, cls.node.payload))
 
-      return inheriting.length === 1 ? View.Kept({ class: inheriting[0]! }) : View.Ambiguous()
+      return Predicate.isTupleOf(inheriting, 1) ? View.Kept({ class: inheriting[0] }) : View.Ambiguous()
     }
 
-    return candidates.size === 1 ? View.Kept({ class: [...candidates.values()][0]! }) : View.Removed()
+    const [candidate] = candidates.values()
+
+    return candidate === undefined ? View.Removed() : View.Kept({ class: candidate })
   }
 
   // Two sides that left a node in exactly the same classes agree, however those classes relate to the node.
-  const identicalClasses = (ino: Ino) =>
-    base.namesOf.get(ino)!.every((name) => {
-      const o = ours.inoAt.get(name)
-      const t = theirs.inoAt.get(name)
+  const identicalClasses = (names: ReadonlyArray<string>) =>
+    names.every((name) => {
+      const o = ours.classAt.get(name)
+      const t = theirs.classAt.get(name)
 
       if (o === undefined || t === undefined) return o === t && ours.changes.has(name) === theirs.changes.has(name)
-      const cO = ours.classes.get(o)!
-      const cT = theirs.classes.get(t)!
 
-      return sameNames(cO.names, cT.names) && sameNode(cO.node, cT.node)
+      return sameNames(o.names, t.names) && sameNode(o.node, t.node)
     })
 
-  const find = components(base, [ours, theirs], touched)
+  const find = components(base, [ours, theirs])
   const componentPaths = new Map<Ino, Set<string>>()
-  const componentOf = new Map<string, Ino>()
+  const componentOf = new Map<string, ReadonlySet<string>>()
 
-  const place = (root: Ino, pathKey: string) => {
-    const set = componentPaths.get(root) ?? new Set<string>()
-    set.add(pathKey)
-    componentPaths.set(root, set)
-    componentOf.set(pathKey, root)
+  const componentFor = (ino: Ino) => {
+    const root = find(ino)
+    const existing = componentPaths.get(root)
+
+    if (existing !== undefined) return existing
+    const paths = new Set<string>()
+    componentPaths.set(root, paths)
+
+    return paths
   }
 
   const classesAt = new Map<Ino, Array<Class>>()
 
   for (const input of [ours, theirs]) {
-    for (const cls of input.classes.values()) {
+    for (const cls of input.classes) {
       const seen = new Set<Ino>()
 
       for (const name of cls.names) {
@@ -583,12 +592,17 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
     }
   }
 
-  for (const ino of touched) {
-    const root = find(ino)
+  for (const { ino, names } of base.touched.values()) {
+    const component = componentFor(ino)
 
-    for (const name of base.namesOf.get(ino)!) place(root, name)
+    const place = (name: string) => {
+      component.add(name)
+      componentOf.set(name, component)
+    }
 
-    for (const cls of classesAt.get(ino) ?? []) for (const name of cls.names) place(root, name)
+    for (const name of names) place(name)
+
+    for (const cls of classesAt.get(ino) ?? []) for (const name of cls.names) place(name)
   }
 
   const eliminatedAbove = (side: Side, pathKey: string) =>
@@ -602,7 +616,7 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
     const root = eliminatedAbove(removing, pathKey)
 
     if (root !== undefined && (change === undefined || Delta.Change.guards.Removed(change))) {
-      return { pathKey, reason: "ParentRemoved", sides: { [removing]: inputs[removing].changes.get(root)! } }
+      return { pathKey, reason: "ParentRemoved", sides: { [removing]: inputs[removing].changes.get(root) } }
     }
 
     return { pathKey, reason: fallback }
@@ -617,18 +631,17 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
   // Base names a node no longer holds; they are removed unless another node or a fresh node takes the name.
   const vacated = new Set<string>()
 
-  for (const ino of touched) {
-    const names = base.namesOf.get(ino)!
-    const before = resolve(base.nodeAt(names[0]!)!)
-    const vO = view(ours, ino)
-    const vT = view(theirs, ino)
+  for (const original of base.touched.values()) {
+    const { ino, names, node: before } = original
+    const vO = view(ours, original)
+    const vT = view(theirs, original)
 
     if (View.$is("Kept")(vO)) claimed.ours.add(vO.class.ino)
 
     if (View.$is("Kept")(vT)) claimed.theirs.add(vT.class.ino)
 
     if (View.$is("Untouched")(vO) && View.$is("Untouched")(vT)) continue
-    const component = componentPaths.get(find(ino))!
+    const component = componentFor(ino)
     const lineage = `m:${ino}`
 
     // A name two nodes both end up holding was re-pointed differently by the two sides.
@@ -658,7 +671,7 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
     }
 
     if (View.$is("Ambiguous")(vO) || View.$is("Ambiguous")(vT)) {
-      const unopposed = View.$is("Untouched")(vO) || View.$is("Untouched")(vT) || identicalClasses(ino)
+      const unopposed = View.$is("Untouched")(vO) || View.$is("Untouched")(vT) || identicalClasses(names)
 
       if (!unopposed) {
         open(component, inodeRecords(Arr.sort(component, Order.String), "HardLinkGroupDiverged"))
@@ -674,13 +687,14 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
     const cO = sideOf(vO)
     const cT = sideOf(vT)
 
-    if (cO === undefined && cT === undefined) {
-      settle([], before)
-      continue
-    }
-
     if (cO === undefined || cT === undefined) {
-      const kept = (cO ?? cT)!
+      const kept = cO ?? cT
+
+      if (kept === undefined) {
+        settle([], before)
+        continue
+      }
+
       const removing: Side = cO === undefined ? "ours" : "theirs"
       const removedView = removing === "ours" ? vO : vT
 
@@ -727,15 +741,19 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
   }
 
   // Fresh nodes: classes no inode decision claimed, decided name by name against the other side.
-  const fresh = (input: Input) => [...input.classes.values()].filter((cls) => !claimed[input.side].has(cls.ino))
+  const fresh = (input: Input) => {
+    const byName = new Map<string, Class>()
 
-  const freshOurs = fresh(ours)
-  const freshTheirs = fresh(theirs)
-  const freshClassAt = new Map<Side, Map<string, Class>>([["ours", new Map()], ["theirs", new Map()]])
+    for (const cls of input.classes) {
+      if (claimed[input.side].has(cls.ino)) continue
 
-  for (const cls of freshOurs) for (const name of cls.names) freshClassAt.get("ours")!.set(name, cls)
+      for (const name of cls.names) byName.set(name, cls)
+    }
 
-  for (const cls of freshTheirs) for (const name of cls.names) freshClassAt.get("theirs")!.set(name, cls)
+    return byName
+  }
+
+  const freshClassAt = { ours: fresh(ours), theirs: fresh(theirs) }
 
   const isDirectoryPath = (pathKey: string) =>
     base.nodeAt(pathKey)?.kind === "directory" ||
@@ -745,13 +763,13 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
       return change !== undefined && !Delta.Change.guards.Removed(change) && Delta.kindOf(change) === "directory"
     })
 
-  const freshNames = new Set([...freshClassAt.get("ours")!.keys(), ...freshClassAt.get("theirs")!.keys()])
+  const freshNames = new Set([...freshClassAt.ours.keys(), ...freshClassAt.theirs.keys()])
   const freshDecided = new Set<string>()
 
   // Names both sides wrote afresh first, so a shared node gathers every name either side gave it.
   for (const name of freshNames) {
-    const cO = freshClassAt.get("ours")!.get(name)
-    const cT = freshClassAt.get("theirs")!.get(name)
+    const cO = freshClassAt.ours.get(name)
+    const cT = freshClassAt.theirs.get(name)
 
     if (cO === undefined || cT === undefined || freshDecided.has(name) || isDirectoryPath(name)) continue
     const shared = new Set([...cO.names, ...cT.names])
@@ -765,21 +783,20 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
       continue
     }
 
-    const lineage = `m:${Arr.sort(shared, Order.String)[0]!}`
+    const lineage = `m:${[...shared].reduce(Order.min(Order.String), name)}`
 
     for (const member of shared) decisions.set(member, Decision.Node({ lineage, node: combined }))
   }
 
-  for (const [side, classAt] of freshClassAt) {
-    for (const [name, cls] of classAt) {
+  for (const side of SIDES) {
+    for (const [name, cls] of freshClassAt[side]) {
       if (freshDecided.has(name) || isDirectoryPath(name)) continue
       freshDecided.add(name)
       const existing = decisions.get(name)
 
       // A fresh node at a name the other side's node still holds: two different nodes for one name.
       if (existing !== undefined && Decision.$is("Node")(existing)) {
-        const root = componentOf.get(name)
-        const affected = new Set([...cls.names, ...(root === undefined ? [] : componentPaths.get(root)!)])
+        const affected = new Set([...cls.names, ...(componentOf.get(name) ?? [])])
         const before = base.nodeAt(name)
 
         const reason: MergeConflictReason = before === undefined
@@ -802,10 +819,10 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
   // timestamp-only touch, or a name the node decisions already gave up.
   const survivesBeneath = (side: Side, root: string) =>
     beneath(inputs[side].sorted, root).filter((candidate) => {
-      const change = inputs[side].changes.get(candidate)!
+      const change = inputs[side].changes.get(candidate)
       const decision = decisions.get(candidate)
 
-      return !Delta.Change.guards.Removed(change) && !isTimestampsOnly(change) &&
+      return change !== undefined && !Delta.Change.guards.Removed(change) && !isTimestampsOnly(change) &&
         !(decision !== undefined && Decision.$is("Removed")(decision))
     })
 
@@ -817,7 +834,7 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
   }
 
   const sideLineage = (side: Side, pathKey: string) => {
-    const ino = inputs[side].inoAt.get(pathKey)
+    const ino = inputs[side].classAt.get(pathKey)?.ino
 
     return ino === undefined ? `${side}:dir:${pathKey}` : `${side}:${ino}`
   }
@@ -840,7 +857,7 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
     }
 
     if (holdsNode(pathKey)) return
-    const after = lookupNode(inputs[side].state, paths.get(pathKey)!)
+    const after = lookupNode(inputs[side].state, base.pathOf(pathKey))
     decisions.set(
       pathKey,
       after === undefined
@@ -850,9 +867,11 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
   }
 
   const directoryNode = (side: Side, pathKey: string) => {
-    const node = lookupNode(inputs[side].state, paths.get(pathKey)!)
+    const node = lookupNode(inputs[side].state, base.pathOf(pathKey))
 
-    return node === undefined ? undefined : resolve(node)
+    if (node === undefined) throw new Error("Missing node for a verified directory change")
+
+    return resolve(node)
   }
 
   for (const pathKey of union) {
@@ -869,13 +888,13 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
       }
 
       if (holdsNode(pathKey)) return
-      const node = directoryNode(side, pathKey)!
+      const node = directoryNode(side, pathKey)
       decisions.set(pathKey, Decision.Node({ lineage: sideLineage(side, pathKey), node }))
     }
 
     if (o === undefined || t === undefined) {
-      const side: Side = o === undefined ? "theirs" : "ours"
-      oneSide(side, (o ?? t)!)
+      if (o !== undefined) oneSide("ours", o)
+      else if (t !== undefined) oneSide("theirs", t)
       continue
     }
 
@@ -899,14 +918,14 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
 
     if (Delta.Change.guards.Removed(o) || Delta.Change.guards.Removed(t)) {
       const removing: Side = Delta.Change.guards.Removed(o) ? "ours" : "theirs"
-      const change = changeAt(other(removing), pathKey)!
+      const change = removing === "ours" ? t : o
       const fallback: MergeConflictReason = hasKindChange(change) ? "KindDiverged" : "ChangedRemoved"
       open([pathKey, ...beneath(union, pathKey)], [removalRecord(removing, pathKey, fallback)])
       continue
     }
 
-    const nO = directoryNode("ours", pathKey)!
-    const nT = directoryNode("theirs", pathKey)!
+    const nO = directoryNode("ours", pathKey)
+    const nT = directoryNode("theirs", pathKey)
 
     if (before === undefined || hasKindChange(o) || hasKindChange(t)) {
       // Both sides wrote a directory here, or at least one replaced what was here.
@@ -984,8 +1003,7 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
       const absorbed = new Set<string>()
 
       for (const pathKey of current) {
-        const root = componentOf.get(pathKey)
-        const shared: ReadonlyArray<string> = root === undefined ? [] : [...componentPaths.get(root)!]
+        const shared = componentOf.get(pathKey) ?? []
         const beneathDirs: Array<string> = []
 
         for (const dir of eliminatedAround(pathKey)) {
@@ -1087,6 +1105,7 @@ interface Settled {
 
 // Apply resolutions: a scope taken from one side holds exactly what that side left at each of its paths.
 const settle = Effect.fnUntraced(function*(
+  base: Base,
   classified: Classified,
   inputs: { readonly ours: Input; readonly theirs: Input },
   resolutions: ReadonlyArray<MergeResolution>,
@@ -1118,7 +1137,6 @@ const settle = Effect.fnUntraced(function*(
 
   const decisions = new Map(classified.decisions)
   const conflicts: Array<MergeConflict> = []
-  const paths = new Map<string, Uint8Array>([...inputs.ours.paths, ...inputs.theirs.paths])
 
   for (const scope of classified.scopes) {
     // A scope takes one side as a whole: every reported path resolved the same way, or none of them.
@@ -1129,7 +1147,7 @@ const settle = Effect.fnUntraced(function*(
 
     const details = pathTake === undefined ?
       scope.records.map((record) => ({
-        path: makeBytePath(paths.get(record.pathKey)!),
+        path: makeBytePath(base.pathOf(record.pathKey)),
         reason: record.reason,
         ours: sideChange(record.sides?.ours ?? inputs.ours.changes.get(record.pathKey)),
         theirs: sideChange(record.sides?.theirs ?? inputs.theirs.changes.get(record.pathKey))
@@ -1157,21 +1175,23 @@ const settle = Effect.fnUntraced(function*(
         continue
       }
 
-      const ino = input.inoAt.get(pathKey)
+      const cls = input.classAt.get(pathKey)
 
-      if (ino !== undefined) {
-        decisions.set(pathKey, Decision.Node({ lineage: `${take}:${ino}`, node: input.classes.get(ino)!.node }))
+      if (cls !== undefined) {
+        decisions.set(pathKey, Decision.Node({ lineage: `${take}:${cls.ino}`, node: cls.node }))
         continue
       }
 
-      const node = lookupNode(input.state, paths.get(pathKey)!)!
+      const node = lookupNode(input.state, base.pathOf(pathKey))
+
+      if (node === undefined) return yield* imageFailure(OPERATION, "InvalidStructure", { field: "changes" })
       decisions.set(pathKey, Decision.Node({ lineage: `${take}:dir:${pathKey}`, node: resolve(node) }))
     }
   }
 
   return {
     decisions,
-    conflicts: Arr.sortWith(conflicts, (conflict) => getBytes(conflict.path)!, bytesOrder)
+    conflicts: Arr.sortWith(conflicts, (conflict) => conflict.path, bytePathOrder)
   } satisfies Settled
 })
 
@@ -1192,32 +1212,34 @@ const differencesBetween = (before: Node, after: Resolved, hardLinks: boolean): 
 
 // Lay the decisions out as one change list: removals as they are, and every lineage with its first name in byte order
 // carrying the node and the other names linking to it.
-const emit = (base: Base, decisions: ReadonlyMap<string, Decision>, paths: ReadonlyMap<string, Uint8Array>) => {
+const emit = (base: Base, decisions: ReadonlyMap<string, Decision>) => {
   const changes: Array<{ readonly path: Uint8Array; readonly change: Change }> = []
   const encode = CanonicalBase64.encode
-  const lineages = new Map<string, { readonly names: Array<string>; readonly node: Resolved }>()
-  const pathOf = (pathKey: string) => paths.get(pathKey)!
+  const lineages = new Map<string, { readonly names: Arr.NonEmptyArray<string>; readonly node: Resolved }>()
+  const { pathOf } = base
 
   for (const [pathKey, decision] of decisions) {
-    Decision.$match(decision, {
-      Removed: () => {
-        const before = base.nodeAt(pathKey)!
-        changes.push({
-          path: pathOf(pathKey),
-          change: Delta.Change.cases.Removed.make({ path: encode(pathOf(pathKey)), kind: before.kind }, UNCHECKED)
-        })
-      },
-      Node: ({ lineage, node }) => {
-        const group = lineages.get(lineage) ?? { names: [], node }
-        group.names.push(pathKey)
-        lineages.set(lineage, group)
-      }
-    })
+    if (Decision.$is("Removed")(decision)) {
+      const before = base.nodeAt(pathKey)
+
+      if (before === undefined) return Result.fail("a removed path was missing from the base")
+      const path = pathOf(pathKey)
+      changes.push({
+        path,
+        change: Delta.Change.cases.Removed.make({ path: encode(path), kind: before.kind }, UNCHECKED)
+      })
+      continue
+    }
+
+    const group = lineages.get(decision.lineage)
+
+    if (group === undefined) lineages.set(decision.lineage, { names: [pathKey], node: decision.node })
+    else group.names.push(pathKey)
   }
 
   for (const { names, node } of lineages.values()) {
     const sorted = Arr.sort(names, Order.String)
-    const headKey = sorted[0]!
+    const headKey = sorted[0]
     const groupKey = sorted.length > 1 ? sorted.join("/") : undefined
     const headPath = encode(pathOf(headKey))
 
@@ -1226,12 +1248,14 @@ const emit = (base: Base, decisions: ReadonlyMap<string, Decision>, paths: Reado
 
       if (node.kind === "directory") return Delta.DeltaNode.cases.directory.make({ metadata: node.metadata }, UNCHECKED)
 
+      if (node.payload === undefined) throw new Error("Missing payload on a merged file or symlink")
+
       if (node.kind === "file") {
         return Delta.DeltaNode.cases.file.make(
           withPayload
             ? {
               metadata: node.metadata,
-              content: Delta.InlineContent.make({ bytes: encode(node.payload!) }, UNCHECKED)
+              content: Delta.InlineContent.make({ bytes: encode(node.payload) }, UNCHECKED)
             }
             : { metadata: node.metadata },
           UNCHECKED
@@ -1239,7 +1263,7 @@ const emit = (base: Base, decisions: ReadonlyMap<string, Decision>, paths: Reado
       }
 
       return Delta.DeltaNode.cases.symlink.make(
-        withPayload ? { metadata: node.metadata, target: encode(node.payload!) } : { metadata: node.metadata },
+        withPayload ? { metadata: node.metadata, target: encode(node.payload) } : { metadata: node.metadata },
         UNCHECKED
       )
     }
@@ -1317,9 +1341,9 @@ export const mergeSnapshotDeltas = Effect.fnUntraced(function*(
 
   const indexed = indexBase(value, identity, [inputs.ours, inputs.theirs])
   const classified = classify(indexed, inputs.ours, inputs.theirs)
-  const settled = yield* settle(classified, inputs, resolutions)
+  const settled = yield* settle(indexed, classified, inputs, resolutions)
 
-  const delta = yield* emitDelta(indexed, settled.decisions, indexed.paths, limits)
+  const delta = yield* emitDelta(indexed, settled.decisions, limits)
 
   return { delta, conflicts: settled.conflicts }
 })
@@ -1327,12 +1351,11 @@ export const mergeSnapshotDeltas = Effect.fnUntraced(function*(
 const emitDelta = Effect.fnUntraced(function*(
   indexed: Base,
   decisions: ReadonlyMap<string, Decision>,
-  paths: ReadonlyMap<string, Uint8Array>,
   limits: DeltaBudget
 ) {
   const { value, identity } = indexed
 
-  const changes = yield* Result.match(emit(indexed, decisions, paths), {
+  const changes = yield* Result.match(emit(indexed, decisions), {
     onFailure: (reason) => Effect.die(new Error(`mergeSnapshotDeltas: ${reason}`)),
     onSuccess: Effect.succeed
   })
@@ -1488,6 +1511,7 @@ export const mergeOverlayCaptures = Effect.fnUntraced(function*(
     readonly ours: LocalNodes
     readonly theirs: LocalNodes
     readonly before: Node
+    readonly destination: Uint8Array
     readonly reason: RenameConflict["reason"]
   }>()
 
@@ -1501,9 +1525,14 @@ export const mergeOverlayCaptures = Effect.fnUntraced(function*(
   for (const [key, group] of groups) {
     const ours = yield* Effect.fromResult(localNodes(captures.ours, group, "ours"))
     const theirs = yield* Effect.fromResult(localNodes(captures.theirs, group, "theirs"))
-    const before = lookupNode(value, group.source)!
+    const before = lookupNode(value, group.source)
+    const destination = group.ours ?? group.theirs
+
+    if (before === undefined || destination === undefined) {
+      return yield* imageFailure(OVERLAY_OPERATION, "InvalidStructure", { field: "renameLineage" })
+    }
+
     const result = chooseRename(resolve(before), group, ours, theirs)
-    const destination = (group.ours ?? group.theirs)!
     const targetKey = Delta.key(destination)
 
     renamePaths.set(key, group.source)
@@ -1512,7 +1541,7 @@ export const mergeOverlayCaptures = Effect.fnUntraced(function*(
     if (group.theirs !== undefined) renamePaths.set(Delta.key(group.theirs), group.theirs)
 
     if ("reason" in result) {
-      pending.set(key, { group, ours, theirs, before, reason: result.reason })
+      pending.set(key, { group, ours, theirs, before, destination, reason: result.reason })
       continue
     }
 
@@ -1538,9 +1567,7 @@ export const mergeOverlayCaptures = Effect.fnUntraced(function*(
     takes.set(key, take)
   }
 
-  for (const [key, { group, ours, theirs, before, reason }] of pending) {
-    const destination = (group.ours ?? group.theirs)!
-
+  for (const [key, { group, ours, theirs, before, destination, reason }] of pending) {
     const detail = (): RenameConflict => ({
       source: makeBytePath(group.source.slice()),
       path: makeBytePath((reason === "RenameDiverged" ? group.source : destination).slice()),
@@ -1610,6 +1637,7 @@ export const mergeOverlayCaptures = Effect.fnUntraced(function*(
   }
 
   const settled = yield* settle(
+    indexed,
     classified,
     inputs,
     pathResolutions,
@@ -1619,7 +1647,7 @@ export const mergeOverlayCaptures = Effect.fnUntraced(function*(
         review((key) => ({
           kind: "path",
           key,
-          affectedPaths: Arr.sort(paths, Order.String).map((path) => makeBytePath(indexed.paths.get(path)!)),
+          affectedPaths: Arr.sort(paths, Order.String).map((path) => makeBytePath(indexed.pathOf(path))),
           details
         }))
   )
@@ -1627,13 +1655,13 @@ export const mergeOverlayCaptures = Effect.fnUntraced(function*(
   if (choices.size > 0) return yield* argumentFailure(OVERLAY_OPERATION, "resolutions")
 
   const decisions = new Map([...settled.decisions, ...renameDecisions])
-  const delta = yield* emitDelta(indexed, decisions, indexed.paths, limits)
+  const delta = yield* emitDelta(indexed, decisions, limits)
 
   return {
     delta,
     conflicts: settled.conflicts,
     conflictGroups,
-    renameConflicts: Arr.sortWith(renameConflicts, (conflict) => getBytes(conflict.source)!, bytesOrder)
+    renameConflicts: Arr.sortWith(renameConflicts, (conflict) => conflict.source, bytePathOrder)
   }
 })
 
