@@ -218,6 +218,18 @@ const authSysCredential = Effect.fnUntraced(function*(uid: number) {
   return yield* writer.finish
 })
 
+const writeBitmap = (writer: RequestWriter, attributes: ReadonlyArray<number>, minimumWords = 0) => {
+  const length = attributes.length === 0 ? 0 : Math.floor(Math.max(...attributes) / 32) + 1
+  const words = Array.from({ length: Math.max(length, minimumWords) }, () => 0)
+
+  for (const attribute of attributes) {
+    const index = Math.floor(attribute / 32)
+    words[index] = ((words[index] ?? 0) | (1 << attribute % 32)) >>> 0
+  }
+
+  return writer.write(Xdr.array(Xdr.uint32), words)
+}
+
 const firstRecord = (records: ReadonlyArray<Uint8Array>): Uint8Array => {
   const [record] = records
   assert.isDefined(record, "expected an RPC record")
@@ -5763,9 +5775,13 @@ describe("CompoundBasics over TCP", () => {
         }
 
         assert.strictEqual(verifiers.length, 3)
-        assert.isFalse(verifiers[0]!.every((byte, index) => byte === verifiers[1]![index]))
-        assert.isFalse(verifiers[0]!.every((byte, index) => byte === verifiers[2]![index]))
-        assert.isFalse(verifiers[1]!.every((byte, index) => byte === verifiers[2]![index]))
+        const [first, second, third] = verifiers
+        assert.isDefined(first)
+        assert.isDefined(second)
+        assert.isDefined(third)
+        assert.isFalse(first.every((byte, index) => byte === second[index]))
+        assert.isFalse(first.every((byte, index) => byte === third[index]))
+        assert.isFalse(second.every((byte, index) => byte === third[index]))
       }).pipe(Effect.provide(Testing.layer())))
   })
 
@@ -6670,9 +6686,7 @@ describe("MetadataReadDir over TCP", () => {
           })
         }]
 
-        for (let index = 0; index < mutations.length; index++) {
-          const mutation = mutations[index]!
-
+        for (const [index, mutation] of mutations.entries()) {
           const response = yield* handler.send(
             yield* call([
               sequence(client.session, index + 1),
@@ -6709,7 +6723,7 @@ describe("MetadataReadDir over TCP", () => {
           session
         } = yield* startSession(handler, "bounded-capacity")
 
-        const requested = [1 | 1 << 21 | 1 << 22 | 1 << 23 | 1 << 27, 1 << 10 | 1 << 11 | 1 << 12]
+        const requested: [number, number] = [1 | 1 << 21 | 1 << 22 | 1 << 23 | 1 << 27, 1 << 10 | 1 << 11 | 1 << 12]
 
         const response = replyReader(
           yield* handler.send(
@@ -6751,8 +6765,13 @@ describe("MetadataReadDir over TCP", () => {
         assert.deepStrictEqual(yield* response.read(Xdr.array(Xdr.uint32)), requested)
         const values = replyReader(yield* response.read(Xdr.opaque()))
         const supported = yield* values.read(Xdr.array(Xdr.uint32))
-        assert.strictEqual(supported[0]! & requested[0]!, requested[0]!)
-        assert.strictEqual(supported[1]! & requested[1]!, requested[1]!)
+
+        for (const [index, mask] of requested.entries()) {
+          const word = supported[index]
+          assert.isDefined(word)
+          assert.strictEqual(word & mask, mask)
+        }
+
         assert.strictEqual(yield* values.read(Xdr.uint64), 1n, "files_avail")
         assert.strictEqual(yield* values.read(Xdr.uint64), 1n, "files_free")
         assert.strictEqual(yield* values.read(Xdr.uint64), 3n, "files_total")
@@ -6811,8 +6830,10 @@ describe("MetadataReadDir over TCP", () => {
         assert.deepStrictEqual(yield* unboundedResponse.read(Xdr.array(Xdr.uint32)), [1 | 1 << 27])
         const unboundedValues = replyReader(yield* unboundedResponse.read(Xdr.opaque()))
         const unboundedSupported = yield* unboundedValues.read(Xdr.array(Xdr.uint32))
-        assert.strictEqual(unboundedSupported[0]! & requested[0]!, 1 | 1 << 27)
-        assert.strictEqual((unboundedSupported[1] ?? 0) & requested[1]!, 0)
+        const [firstWord, secondWord = 0] = unboundedSupported
+        assert.isDefined(firstWord)
+        assert.strictEqual(firstWord & requested[0], 1 | 1 << 27)
+        assert.strictEqual(secondWord & requested[1], 0)
         assert.strictEqual(yield* unboundedValues.read(Xdr.uint64), 0xffff_ffffn)
         yield* unboundedValues.finish
         yield* unboundedResponse.finish
@@ -9873,19 +9894,6 @@ describe("Write over TCP", () => {
 describe("Create over TCP", () => {
   type Attributes = ReadonlyArray<readonly [number, WriteOperation]>
 
-  const writeBitmap = Effect.fnUntraced(function*(writer: RequestWriter, attributes: ReadonlyArray<number>) {
-    const words = Array.from({
-      length: attributes.length === 0 ? 0 : Math.floor(Math.max(...attributes) / 32) + 1
-    }, () => 0)
-
-    for (const attribute of attributes) words[Math.floor(attribute / 32)]! |= 1 << attribute % 32
-    yield* writer.write(Xdr.uint32, words.length)
-
-    for (const xdrValue of words) {
-      yield* ((item, word) => item.write(Xdr.uint32, word >>> 0))(writer, xdrValue)
-    }
-  })
-
   const readBitmap = Effect.fnUntraced(function*(reader: ReplyReader) {
     return (yield* reader.read(Xdr.array(Xdr.uint32))).flatMap((word, index) =>
       Array.from({
@@ -11756,19 +11764,6 @@ describe("Namespace over TCP", () => {
 describe("Setattr over TCP", () => {
   type Attribute = readonly [number, WriteOperation]
 
-  const bitmap = Effect.fnUntraced(function*(writer: RequestWriter, attributes: ReadonlyArray<number>) {
-    const words = Array.from({
-      length: attributes.length === 0 ? 0 : Math.floor(Math.max(...attributes) / 32) + 1
-    }, () => 0)
-
-    for (const attribute of attributes) words[Math.floor(attribute / 32)]! |= 1 << attribute % 32
-    yield* writer.write(Xdr.uint32, words.length)
-
-    for (const xdrValue of words) {
-      yield* ((item, word) => item.write(Xdr.uint32, word >>> 0))(writer, xdrValue)
-    }
-  })
-
   const readBitmap = Effect.fnUntraced(function*(reader: ReplyReader) {
     return (yield* reader.read(Xdr.array(Xdr.uint32))).flatMap((word, index) =>
       Array.from({
@@ -11782,7 +11777,7 @@ describe("Setattr over TCP", () => {
       Effect.gen(function*() {
         yield* writer.write(Xdr.uint32, Operation.SETATTR)
         yield* writer.write(Xdr.fixedOpaque(stateid.length), stateid)
-        yield* bitmap(writer, attributes.map(([attribute]) => attribute))
+        yield* writeBitmap(writer, attributes.map(([attribute]) => attribute))
         const values = requestWriter()
 
         for (const [, write] of attributes) yield* write(values)
@@ -12222,7 +12217,9 @@ describe("Setattr over TCP", () => {
         })
         assert.strictEqual((yield* caller.stat("/file")).size, 5n)
         const invalid = new Uint8Array(opened.stateid)
-        invalid[15] = invalid[15]! ^ 1
+        const lastByte = invalid[15]
+        assert.isDefined(lastByte)
+        invalid[15] = lastByte ^ 1
         assert.deepStrictEqual(
           yield* result(yield* run(handler, session, 4, [[4, (writer) => writer.write(Xdr.uint64, 6n)]], invalid)),
           {
@@ -13038,11 +13035,8 @@ describe("Filehandles over TCP", () => {
 
   const getattr = (...attributes: ReadonlyArray<number>): WriteOperation => (writer) =>
     Effect.gen(function*() {
-      const words = [0, 0]
-
-      for (const attribute of attributes) words[attribute >> 5]! |= 1 << (attribute & 31)
       yield* writer.write(Xdr.uint32, Operation.GETATTR)
-      yield* writer.write(Xdr.array(Xdr.uint32), words)
+      yield* writeBitmap(writer, attributes, 2)
     })
 
   const read: WriteOperation = Effect.fnUntraced(function*(writer) {
@@ -13485,7 +13479,9 @@ describe("Filehandles over TCP", () => {
         const forged = root.slice()
         new DataView(forged.buffer).setBigUint64(33, secret)
         const altered = root.slice()
-        altered[41] = altered[41]! ^ 0x80
+        const tagByte = altered[41]
+        assert.isDefined(tagByte)
+        altered[41] = tagByte ^ 0x80
 
         let sequenceId = 1
 
