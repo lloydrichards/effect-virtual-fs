@@ -4497,11 +4497,7 @@ describe("Session replay over TCP", () => {
           ])
         )
 
-        // SAFETY: EXCHANGE_ID succeeded, so the body reader table produced the EXCHANGE_ID result shape.
-        const { clientid, sequence: firstSequence } = exchanged.operations[0]!.value as {
-          readonly clientid: bigint
-          readonly sequence: number
-        }
+        const { clientid, sequence: firstSequence } = exchangeResult(exchanged)
 
         const createSession = (sequenceId: number, flags: number, maxResponse: number) => (writer: RequestWriter) =>
           Effect.gen(function*() {
@@ -4534,7 +4530,7 @@ describe("Session replay over TCP", () => {
         assert.strictEqual(created.status, Status.OK)
         // An equal csa_sequence replays the cached result before any argument validation.
         const replayed = yield* run(handler, call([createSession(firstSequence + 1, 0xf, 80)]))
-        assert.deepStrictEqual(replayed.operations[0]!.value, created.operations[0]!.value)
+        assert.deepStrictEqual(sessionResult(replayed), sessionResult(created))
       }).pipe(Effect.provide(Testing.layer())))
 
     it.effect("should bound the back channel and the client-record table when backchannel or client-record capacity is exhausted", () =>
@@ -4565,11 +4561,7 @@ describe("Session replay over TCP", () => {
         const replaced = yield* exchange("bounded-a")
         assert.strictEqual(replaced.status, Status.OK, "an existing owner is not a new record")
 
-        // SAFETY: EXCHANGE_ID succeeded, so the body reader table produced the EXCHANGE_ID result shape.
-        const { clientid, sequence: firstSequence } = replaced.operations[0]!.value as {
-          readonly clientid: bigint
-          readonly sequence: number
-        }
+        const { clientid, sequence: firstSequence } = exchangeResult(replaced)
 
         const backTooSmall = yield* run(
           handler,
@@ -4631,9 +4623,17 @@ describe("Session replay over TCP", () => {
         }])
         const bound = yield* run(handler, call([bind(session)]))
         assert.strictEqual(bound.status, Status.OK)
-        assert.deepStrictEqual(bound.operations[0]!.value, { session, direction: 1, rdma: false })
+        assert.deepStrictEqual(operationAt(bound, 0, Operation.BIND_CONN_TO_SESSION).value, {
+          session,
+          direction: 1,
+          rdma: false
+        })
         const foreOnly = yield* run(handler, call([bindDirection(1)]))
-        assert.deepStrictEqual(foreOnly.operations[0]!.value, { session, direction: 1, rdma: false })
+        assert.deepStrictEqual(operationAt(foreOnly, 0, Operation.BIND_CONN_TO_SESSION).value, {
+          session,
+          direction: 1,
+          rdma: false
+        })
         const combined = yield* run(handler, call([sequence(session, 1), bind(session)]))
         assert.deepStrictEqual(combined.operations[1], {
           code: Operation.BIND_CONN_TO_SESSION,
@@ -4752,7 +4752,7 @@ describe("Session replay over TCP", () => {
 
         assert.strictEqual(misplaced.status, Status.SEQUENCE_POS)
         assert.strictEqual(misplaced.operations.length, 3)
-        assert.strictEqual(misplaced.operations[1]!.status, Status.OK)
+        assert.strictEqual(operationAt(misplaced, 1, Operation.PUTROOTFH).status, Status.OK)
         assert.strictEqual((yield* run(handler, call([sequence(session, 6)]))).status, Status.OK, "slot 5 was consumed")
 
         const bootstrapPair = yield* run(
@@ -4794,11 +4794,7 @@ describe("Session replay over TCP", () => {
           ])
         )
 
-        // SAFETY: EXCHANGE_ID succeeded, so the body reader table produced the EXCHANGE_ID result shape.
-        const { clientid, sequence: firstSequence } = exchanged.operations[0]!.value as {
-          readonly clientid: bigint
-          readonly sequence: number
-        }
+        const { clientid, sequence: firstSequence } = exchangeResult(exchanged)
 
         const createSession = (maxOperations: number, sequenceId: number) => (writer: RequestWriter) =>
           Effect.gen(function*() {
@@ -4830,8 +4826,7 @@ describe("Session replay over TCP", () => {
         now = 25_000
         const created = yield* run(handler, call([createSession(32, firstSequence + 1)]))
         assert.strictEqual(created.status, Status.OK)
-        // SAFETY: CREATE_SESSION succeeded, so the body reader table produced the CREATE_SESSION result shape.
-        const { session } = created.operations[0]!.value as { readonly session: Uint8Array }
+        const { session } = sessionResult(created)
 
         // Without renewal the record created at t=0 would have expired at t=30s.
         now = 50_000
@@ -4846,8 +4841,6 @@ describe("Session replay over TCP", () => {
         const handler = yield* wireClient(caller)
         const owner = "record-cases"
 
-        type Exchanged = { readonly clientid: bigint; readonly sequence: number; readonly flags: number }
-
         const exchange = (credentials: Credentials, verifier: Uint8Array, flags = 0) =>
           run(
             handler,
@@ -4860,12 +4853,7 @@ describe("Session replay over TCP", () => {
                 yield* writer.write(Xdr.uint32, 0)
                 yield* writer.write(Xdr.uint32, 0)
               })])
-          ).pipe(Effect.map((reply) => {
-            // SAFETY: EXCHANGE_ID succeeded, so the body reader table produced the EXCHANGE_ID result shape.
-            const value = reply.operations[0]!.value as Exchanged
-
-            return { status: reply.status, value }
-          }))
+          )
 
         const createSession = (credentials: Credentials, clientid: bigint, sequenceId: number) =>
           run(
@@ -4898,26 +4886,25 @@ describe("Session replay over TCP", () => {
         const UPDATE = 0x4000_0000
 
         // Case 1 then case 4: a repeated EXCHANGE_ID on an unconfirmed record issues a new client ID.
-        const first = yield* exchange(sys(501, 20), v1)
-        const second = yield* exchange(sys(501, 20), v1)
-        assert.notStrictEqual(second.value.clientid, first.value.clientid)
-        assert.strictEqual(second.value.flags & CONFIRMED_R, 0)
+        const first = exchangeResult(yield* exchange(sys(501, 20), v1))
+        const second = exchangeResult(yield* exchange(sys(501, 20), v1))
+        assert.notStrictEqual(second.clientid, first.clientid)
+        assert.strictEqual(second.flags & CONFIRMED_R, 0)
 
-        const confirmed = yield* createSession(sys(501, 20), second.value.clientid, second.value.sequence)
+        const confirmed = yield* createSession(sys(501, 20), second.clientid, second.sequence)
         assert.strictEqual(confirmed.status, Status.OK)
 
         // Case 2: the confirmed record is returned unchanged to the same principal.
-        const retry = yield* exchange(sys(501, 20), v1)
-        assert.strictEqual(retry.value.clientid, second.value.clientid)
-        assert.notStrictEqual(retry.value.flags & CONFIRMED_R, 0)
+        const retry = exchangeResult(yield* exchange(sys(501, 20), v1))
+        assert.strictEqual(retry.clientid, second.clientid)
+        assert.notStrictEqual(retry.flags & CONFIRMED_R, 0)
 
         // Case 3 with live state: another principal must pick a different owner.
         const collision = yield* exchange(sys(1111, 37), v1)
         assert.strictEqual(collision.status, Status.CLID_INUSE)
 
         // Case 3 without state: the confirmed record is replaced and its client ID becomes stale.
-        // SAFETY: CREATE_SESSION succeeded, so the body reader table produced the CREATE_SESSION result shape.
-        const { session } = confirmed.operations[0]!.value as { readonly session: Uint8Array }
+        const { session } = sessionResult(confirmed)
 
         const destroyed = yield* run(
           handler,
@@ -4929,15 +4916,16 @@ describe("Session replay over TCP", () => {
         )
 
         assert.strictEqual(destroyed.status, Status.OK)
-        const replaced = yield* exchange(sys(1111, 37), v1)
-        assert.strictEqual(replaced.status, Status.OK)
-        assert.notStrictEqual(replaced.value.clientid, second.value.clientid)
-        const stale = yield* createSession(sys(501, 20), second.value.clientid, second.value.sequence + 1)
+        const replacement = yield* exchange(sys(1111, 37), v1)
+        assert.strictEqual(replacement.status, Status.OK)
+        const replaced = exchangeResult(replacement)
+        assert.notStrictEqual(replaced.clientid, second.clientid)
+        const stale = yield* createSession(sys(501, 20), second.clientid, second.sequence + 1)
         assert.strictEqual(stale.status, Status.STALE_CLIENTID)
 
         // Cases 7 to 9: updates need a confirmed record, the same verifier, and the same principal.
         assert.strictEqual((yield* exchange(sys(1111, 37), v1, UPDATE)).status, Status.NOENT)
-        const confirmedAgain = yield* createSession(sys(1111, 37), replaced.value.clientid, replaced.value.sequence)
+        const confirmedAgain = yield* createSession(sys(1111, 37), replaced.clientid, replaced.sequence)
         assert.strictEqual(confirmedAgain.status, Status.OK)
         assert.strictEqual((yield* exchange(sys(1111, 37), v2, UPDATE)).status, Status.NOT_SAME)
         assert.strictEqual((yield* exchange(sys(501, 20), v1, UPDATE)).status, Status.PERM)
@@ -4964,11 +4952,7 @@ describe("Session replay over TCP", () => {
           ])
         )
 
-        // SAFETY: EXCHANGE_ID succeeded, so the body reader table produced the EXCHANGE_ID result shape.
-        const { clientid, sequence: firstSequence } = exchanged.operations[0]!.value as {
-          readonly clientid: bigint
-          readonly sequence: number
-        }
+        const { clientid, sequence: firstSequence } = exchangeResult(exchanged)
 
         const createSession =
           (sequenceId: number, maxRequest = 8192, maxResponse = 8192, flags = 0) => (writer: RequestWriter) =>
@@ -5018,8 +5002,7 @@ describe("Session replay over TCP", () => {
 
         const created = yield* run(handler, callAs(sys(501, 20), [createSession(firstSequence + 3)]))
         assert.strictEqual(created.status, Status.OK)
-        // SAFETY: CREATE_SESSION succeeded, so the body reader table produced the CREATE_SESSION result shape.
-        const { session } = created.operations[0]!.value as { readonly session: Uint8Array }
+        const { session } = sessionResult(created)
 
         // Once confirmed, any principal may create sessions.
         const other = yield* run(handler, callAs(sys(1111, 37), [createSession(firstSequence + 4)]))
@@ -5032,7 +5015,7 @@ describe("Session replay over TCP", () => {
         )
 
         assert.strictEqual(replayed.status, Status.OK)
-        assert.deepStrictEqual(replayed.operations[1]!.value, other.operations[0]!.value)
+        assert.deepStrictEqual(sessionResult(replayed, 1), sessionResult(other))
       }).pipe(Effect.provide(Testing.layer())))
   })
 
@@ -5165,7 +5148,47 @@ type BodyReader = (reader: ReplyReader) => Effect.Effect<DecodedBody>
 
 type DecodedReply = {
   readonly status: number
-  readonly operations: ReadonlyArray<{ readonly code: number; readonly status: number; readonly value?: unknown }>
+  readonly operations: ReadonlyArray<{ readonly code: number; readonly status: number; readonly value?: DecodedBody }>
+}
+
+const operationAt = (reply: DecodedReply, index: number, code: number) => {
+  const result = reply.operations[index]
+  assert.isDefined(result, `missing operation ${code} at index ${index}`)
+  assert.strictEqual(result.code, code, `operation at index ${index}`)
+
+  return result
+}
+
+const exchangeResult = (reply: DecodedReply) => {
+  const { value } = operationAt(reply, 0, Operation.EXCHANGE_ID)
+  assert.ok(value !== undefined && "clientid" in value, "expected an EXCHANGE_ID result")
+
+  return value
+}
+
+const sessionResult = (reply: DecodedReply, index = 0) => {
+  const { value } = operationAt(reply, index, Operation.CREATE_SESSION)
+  assert.ok(value !== undefined && "session" in value && "sequence" in value, "expected a CREATE_SESSION result")
+
+  return value
+}
+
+const openBody = (reply: DecodedReply, index: number) => {
+  const { value } = operationAt(reply, index, Operation.OPEN)
+  assert.ok(value !== undefined && "stateid" in value, "expected an OPEN result")
+
+  return value
+}
+
+const returnedStateid = (
+  reply: DecodedReply,
+  index: number,
+  code: typeof Operation.OPEN_DOWNGRADE | typeof Operation.CLOSE
+) => {
+  const { value } = operationAt(reply, index, code)
+  assert.ok(value instanceof Uint8Array, "expected a returned stateid")
+
+  return value
 }
 
 const bodyReaders = {
@@ -5264,7 +5287,7 @@ const decodeCompound = Effect.fnUntraced(function*(bytes: Uint8Array) {
   const status = yield* reader.read(Xdr.uint32)
   yield* reader.read(Xdr.string())
   const count = yield* reader.read(Xdr.uint32)
-  const operations: Array<{ readonly code: number; readonly status: number; readonly value?: unknown }> = []
+  const operations: Array<{ readonly code: number; readonly status: number; readonly value?: DecodedBody }> = []
 
   for (let index = 0; index < count; index++) {
     const code = yield* reader.read(Xdr.uint32)
@@ -5840,7 +5863,7 @@ describe("CompoundBasics over TCP", () => {
         const reply = yield* decodeCompound(first)
         assert.strictEqual(reply.status, Status.BADXDR)
         assert.strictEqual(reply.operations.length, 3)
-        assert.strictEqual(reply.operations[1]!.status, Status.OK)
+        assert.strictEqual(operationAt(reply, 1, Operation.PUTROOTFH).status, Status.OK)
         assert.deepStrictEqual(reply.operations[2], { code: Operation.LOOKUP, status: Status.BADXDR })
 
         // The slot was consumed, so the retry is served from the reply cache.
@@ -8205,7 +8228,7 @@ describe("ReadOnlyOperations over TCP", () => {
 
           assert.strictEqual(reply.status, Status.NOTSUPP, `operation ${code}`)
           assert.strictEqual(reply.operations.length, 3)
-          assert.strictEqual(reply.operations[1]!.status, Status.OK)
+          assert.strictEqual(operationAt(reply, 1, Operation.PUTROOTFH).status, Status.OK)
           assert.deepStrictEqual(reply.operations[2], { code, status: Status.NOTSUPP })
         }
 
@@ -8239,7 +8262,7 @@ describe("ReadOnlyOperations over TCP", () => {
         )
 
         assert.strictEqual(current.status, Status.NOFILEHANDLE)
-        assert.deepStrictEqual(current.operations[2]!.value, [1, 0])
+        assert.deepStrictEqual(operationAt(current, 2, Operation.SECINFO_NO_NAME).value, [1, 0])
 
         const rootParent = yield* run(
           handler,
@@ -8567,8 +8590,7 @@ describe("ReadOnlyOperations over TCP", () => {
         assert.strictEqual(holder.status, Status.OK)
         assert.strictEqual(yield* status(root, lookup("file"), read(anonymous)), Status.LOCKED)
         assert.strictEqual(yield* status(root, lookup("file"), read(bypass)), Status.OK)
-        // SAFETY: OPEN succeeded, so its body is the OPEN result shape.
-        const holderStateid = (holder.operations[2]!.value as { readonly stateid: Uint8Array }).stateid
+        const holderStateid = openBody(holder, 2).stateid
 
         const close = Effect.fnUntraced(function*(writer: RequestWriter) {
           yield* writer.write(Xdr.uint32, Operation.CLOSE)
@@ -8731,7 +8753,7 @@ describe("ReadOnlyOperations over TCP", () => {
                   yield* writer.write(Xdr.uint32, ACCESS_ALL)
                 })
             ])
-          ).pipe(Effect.map((reply) => reply.operations[3]!.value))
+          ).pipe(Effect.map((reply) => operationAt(reply, 3, Operation.ACCESS).value))
 
         const fileSupported = 0x01 | 0x04 | 0x08 | 0x20
         assert.deepStrictEqual(yield* access(sys(501, 501), "file"), { supported: fileSupported, access: 0x01 })
@@ -8820,8 +8842,7 @@ describe("ReadOnlyState over TCP", () => {
         )
 
         assert.strictEqual(downgrade.status, Status.OK)
-        // SAFETY: OPEN_DOWNGRADE succeeded, so its decoded body is the returned 16-byte stateid.
-        const downgraded = downgrade.operations[2]!.value as Uint8Array
+        const downgraded = returnedStateid(downgrade, 2, Operation.OPEN_DOWNGRADE)
         assert.strictEqual(new DataView(downgraded.buffer).getUint32(0), 2)
         assert.deepStrictEqual(downgraded.subarray(4), opened.stateid.subarray(4))
 
@@ -8865,7 +8886,7 @@ describe("ReadOnlyState over TCP", () => {
         )
 
         assert.strictEqual(tested.status, Status.OK)
-        assert.deepStrictEqual(tested.operations[1]!.value, [
+        assert.deepStrictEqual(operationAt(tested, 1, Operation.TEST_STATEID).value, [
           Status.OK,
           Status.OLD_STATEID,
           Status.BAD_STATEID,
@@ -9037,14 +9058,12 @@ describe("ReadOnlyState over TCP", () => {
         )
 
         assert.strictEqual(reply.status, Status.OK)
-        // SAFETY: OPEN succeeded, so the body reader table produced the OPEN result shape.
-        const opened = reply.operations[2]!.value as { readonly stateid: Uint8Array }
-        // SAFETY: OPEN_DOWNGRADE succeeded, so its body is the returned stateid.
-        const downgraded = reply.operations[3]!.value as Uint8Array
+        const opened = openBody(reply, 2)
+        const downgraded = returnedStateid(reply, 3, Operation.OPEN_DOWNGRADE)
         assert.strictEqual(new DataView(opened.stateid.buffer).getUint32(0), 1)
         assert.strictEqual(new DataView(downgraded.buffer).getUint32(0), 2)
         assert.deepStrictEqual(downgraded.subarray(4), opened.stateid.subarray(4))
-        assert.strictEqual(reply.operations[5]!.status, Status.OK)
+        assert.strictEqual(operationAt(reply, 5, Operation.CLOSE).status, Status.OK)
       }).pipe(Effect.provide(Testing.layer())))
 
     it.effect("should move the current stateid with the filehandle when the current filehandle changes", () =>
@@ -9095,12 +9114,9 @@ describe("ReadOnlyState over TCP", () => {
         )
 
         assert.strictEqual(saved.status, Status.OK)
-        // SAFETY: the first OPEN succeeded, so its body is the OPEN result shape.
-        const openedA = (saved.operations[2]!.value as { readonly stateid: Uint8Array }).stateid
-        // SAFETY: the second OPEN succeeded, so its body is the OPEN result shape.
-        const openedB = (saved.operations[5]!.value as { readonly stateid: Uint8Array }).stateid
-        // SAFETY: CLOSE succeeded, so its body is the closed stateid.
-        const closed = saved.operations[7]!.value as Uint8Array
+        const openedA = openBody(saved, 2).stateid
+        const openedB = openBody(saved, 5).stateid
+        const closed = returnedStateid(saved, 7, Operation.CLOSE)
         assert.deepStrictEqual(closed.subarray(4), openedA.subarray(4), "RESTOREFH brought back a's stateid")
 
         const afterClose = yield* run(handler, call([sequence(session, 2), root, lookup("b"), read(openedB)]))
@@ -9187,11 +9203,10 @@ describe("ReadOnlyState over TCP", () => {
 
         const expectOpen = (reply: DecodedReply, delegation: number, why: number) => {
           assert.strictEqual(reply.status, Status.OK)
-          // SAFETY: OPEN succeeded, so the body reader table produced the OPEN result shape.
-          const result = reply.operations[3]!.value as { readonly delegation: number; readonly why: number }
+          const result = openBody(reply, 3)
           assert.deepStrictEqual({ delegation: result.delegation, why: result.why }, { delegation, why })
-          // SAFETY: READ succeeded, so the body reader table produced the READ result shape.
-          const read = reply.operations[4]!.value as { readonly data: Uint8Array }
+          const read = operationAt(reply, 4, Operation.READ).value
+          assert.ok(read !== undefined && "data" in read, "expected a READ result")
           assert.deepStrictEqual(read.data, new Uint8Array([1, 2, 3]))
         }
 
@@ -9247,9 +9262,7 @@ describe("ReadOnlyState over TCP", () => {
             }
           })
 
-        const stateidOf = (reply: DecodedReply, index: number) =>
-          // SAFETY: the caller asserted that OPEN at this index succeeded, so its body is the OPEN result shape.
-          (reply.operations[index]!.value as { readonly stateid: Uint8Array }).stateid
+        const stateidOf = (reply: DecodedReply, index: number) => openBody(reply, index).stateid
 
         const close = (stateid: Uint8Array) => (writer: RequestWriter) =>
           Effect.gen(function*() {
@@ -9291,8 +9304,7 @@ describe("ReadOnlyState over TCP", () => {
         const readerB0 = yield* attempt(root, openAs("b", 0))
         assert.strictEqual(readerB0.status, Status.OK, "deny READ released by OPEN_DOWNGRADE")
         assert.strictEqual((yield* attempt(root, lookup("file"), close(stateidOf(readerB0, 2)))).status, Status.OK)
-        // SAFETY: OPEN_DOWNGRADE succeeded, so its body is the downgraded stateid.
-        const downgraded = released.operations[3]!.value as Uint8Array
+        const downgraded = returnedStateid(released, 3, Operation.OPEN_DOWNGRADE)
         assert.strictEqual((yield* attempt(root, lookup("file"), close(downgraded))).status, Status.OK)
 
         const readerB = yield* attempt(root, openAs("b", 0))
@@ -13089,7 +13101,11 @@ describe("Filehandles over TCP", () => {
       const put = Effect.fnUntraced(function*(filehandle: Uint8Array) {
         const reply = yield* statuses(yield* compound([putfh(filehandle), getfh]))
 
-        return reply.operations[1]![1]
+        const putfhResult = reply.operations[1]
+        assert.isDefined(putfhResult)
+        assert.strictEqual(putfhResult[0], Operation.PUTFH)
+
+        return putfhResult[1]
       })
 
       // The root's fh_expire_type attribute, read beside unique_handles so neither can take the other's place.
