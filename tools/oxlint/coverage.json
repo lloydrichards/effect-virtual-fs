@@ -31,6 +31,7 @@
     "node-test",
     "node-tools",
     "persistence",
+    "persistence-test",
     "persistence-tools",
     "root",
     "scratchpad",

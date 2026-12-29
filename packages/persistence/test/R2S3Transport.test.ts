@@ -6,8 +6,6 @@ import { spyOnS3Send } from "./helpers/s3.js"
 
 const bytes = (value: string) => new TextEncoder().encode(value)
 
-const text = (value: Uint8Array) => new TextDecoder().decode(value)
-
 describe("S3 transport", () => {
   it.effect("should send an ETag condition when writing through the S3 client", () =>
     Effect.gen(function*() {
@@ -41,7 +39,7 @@ describe("S3 transport", () => {
       })
 
       const client = fromS3(fake, "bucket")
-      assert.strictEqual(text((yield* client.read("key"))!.bytes), "stored")
+      assert.deepStrictEqual((yield* client.read("key"))?.bytes, bytes("stored"))
       yield* client.write("key", bytes("next"), "1", "digest", { ifMatch: "\"first\"" })
       assert.strictEqual(commands[0]?.input.IfMatch, "\"first\"")
       assert.strictEqual(commands[0]?.input.Metadata?.["generation"], "1")
@@ -129,7 +127,7 @@ describe("S3 transport", () => {
       const inBucket = fromS3("selected-bucket")
 
       for (const client of [fromS3(fake, "selected-bucket"), inBucket(fake)]) {
-        assert.strictEqual(text((yield* client.read("key"))!.bytes), "stored")
+        assert.deepStrictEqual((yield* client.read("key"))?.bytes, bytes("stored"))
         assert.deepStrictEqual(
           yield* client.write("key", bytes("next"), "1", "digest", { ifMatch: "\"first\"" }),
           { etag: "\"second\"" }

@@ -73,7 +73,8 @@ const makeS3Fixture = Effect.fnUntraced(function*() {
 
   const send = spyOnS3Send(sdk).mockImplementation((command) => {
     if (command instanceof GetObjectCommand) {
-      const record = records.get(command.input.Key!)
+      assert.isDefined(command.input.Key)
+      const record = records.get(command.input.Key)
 
       return record === undefined
         ? Promise.reject(
@@ -93,7 +94,8 @@ const makeS3Fixture = Effect.fnUntraced(function*() {
     if (command instanceof PutObjectCommand) {
       const write = () => {
         const { Body, IfMatch, IfNoneMatch, Key, Metadata } = command.input
-        const current = records.get(Key!)
+        assert.isDefined(Key)
+        const current = records.get(Key)
 
         if (IfNoneMatch === "*" ? current !== undefined : current?.etag !== IfMatch) {
           throw new S3ServiceException({
@@ -105,7 +107,7 @@ const makeS3Fixture = Effect.fnUntraced(function*() {
 
         const etag = String(++revision)
         assert.instanceOf(Body, Uint8Array)
-        records.set(Key!, {
+        records.set(Key, {
           bytes: new Uint8Array(Body),
           etag,
           generation: Metadata?.["generation"],
