@@ -224,8 +224,7 @@ const makeReader = <H>(
   const malformed = malformedLine(options)
   const specs: Array<NodeSpec> = []
   const names: Array<Named> = []
-  const parents = new Map<number, number>()
-  const positions = new Map<number, number>()
+  const parents = new Map<number, { parent: number; index: number }>()
   let header: H | undefined
   let runtime: Runtime | undefined
   let count = 0
@@ -288,8 +287,7 @@ const makeReader = <H>(
     const common = { ino: Ino(node.ino), metadata: node.metadata, revision }
 
     if (isDirectory(node)) {
-      parents.set(node.ino, node.parent)
-      positions.set(node.ino, index)
+      parents.set(node.ino, { parent: node.parent, index })
       const key = index === 0 ? Result.succeed("") : named(node.parent, node.name, [index], node.ino)
 
       return Result.map(key, (name) => {
@@ -354,14 +352,14 @@ const makeReader = <H>(
 
     const reachesRoot = new Set<number>([ROOT_INO])
 
-    for (const ino of parents.keys()) {
+    for (const [ino, { index }] of parents) {
       const chain = new Set<number>()
       let current: number | undefined = ino
 
       while (current !== undefined && !reachesRoot.has(current)) {
-        if (chain.has(current)) return at([positions.get(ino)!, "parent"], "every directory reaches the root")
+        if (chain.has(current)) return at([index, "parent"], "every directory reaches the root")
         chain.add(current)
-        current = parents.get(current)
+        current = parents.get(current)?.parent
       }
 
       for (const member of chain) reachesRoot.add(member)
@@ -381,9 +379,7 @@ const makeReader = <H>(
 
     const pending: Array<readonly [number, bigint]> = [[ROOT_INO, 1n]]
 
-    for (let index = 0; index < pending.length; index++) {
-      const [parent, parentBytes] = pending[index]!
-
+    for (const [parent, parentBytes] of pending) {
       for (const name of below.get(parent) ?? []) {
         const bytes = (parent === ROOT_INO ? parentBytes : parentBytes + 1n) + BigInt(name.bytes)
 
@@ -576,7 +572,7 @@ export const writeTree = <N extends TreeNode>(
       if (Result.isFailure(line)) return Result.fail(line.failure)
 
       if (lines.length > 0 && bytes + line.success.length > ENCODED_CHUNK_BYTES) {
-        return Result.succeed([lines.length === 1 ? lines[0]! : concat(lines, bytes), {
+        return Result.succeed([Predicate.isTupleOf(lines, 1) ? lines[0] : concat(lines, bytes), {
           index: next,
           carried: line.success
         }])
@@ -588,7 +584,10 @@ export const writeTree = <N extends TreeNode>(
 
     return lines.length === 0
       ? Result.succeed(undefined)
-      : Result.succeed([lines.length === 1 ? lines[0]! : concat(lines, bytes), { index: next, carried: undefined }])
+      : Result.succeed([Predicate.isTupleOf(lines, 1) ? lines[0] : concat(lines, bytes), {
+        index: next,
+        carried: undefined
+      }])
   }
 
   const header = encodeLine(writer.header + "\n")

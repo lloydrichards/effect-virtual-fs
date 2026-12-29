@@ -1,4 +1,6 @@
+import * as Arr from "effect/Array"
 import * as Effect from "effect/Effect"
+import * as HashMap from "effect/HashMap"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
@@ -118,19 +120,19 @@ export const resolve = (
   const prepared = preparePath(input, options.operation, undefined)
 
   if (Result.isFailure(prepared)) return Result.fail(prepared.failure)
-  const root = getNode(value, ROOT_INO)!
+  const root = HashMap.getUnsafe(value.inodes, ROOT_INO)
   let work: PreparedPath = prepared.success
   let current = root
   let traversals = 0
 
   for (let index = 0; index < work.components.length; index++) {
     if (current.kind !== "directory") return fail("NotDirectory")
-    const component = work.components[index]!
+    const component = Arr.getUnsafe(work.components, index)
 
     if (component === DOT_HEX) continue
 
     if (component === DOT_DOT_HEX) {
-      current = getNode(value, current.parent)!
+      current = HashMap.getUnsafe(value.inodes, current.parent)
       continue
     }
 
@@ -194,7 +196,10 @@ function* walk(value: VolumeState, node: Node): Generator<FixtureEntry> {
       yield { kind: "directory", path, metadata }
       const children = [...current.entries].sort(byEntryName).reverse()
 
-      for (const [name, ino] of children) pending.push([getNode(value, ino)!, childPath(walked, nameBytes(name))])
+      for (const [name, ino] of children) {
+        pending.push([HashMap.getUnsafe(value.inodes, ino), childPath(walked, nameBytes(name))])
+      }
+
       continue
     }
 
