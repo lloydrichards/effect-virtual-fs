@@ -1,6 +1,6 @@
 import * as VfsError from "@effect-vfs/core/VfsError"
 import { Deferred, Effect, Fiber, Schema } from "effect"
-import { expect, test } from "vitest"
+import { assert, expect, test } from "vitest"
 import { type Command, initialPlayground, makeWorkspaceController } from "../app/lib/playground/controller"
 import { PlaygroundError } from "../app/lib/playground/error"
 import { WorkspaceError } from "../app/lib/playground/protocol"
@@ -54,6 +54,12 @@ const fixture = (options: Partial<Parameters<typeof makeWorkspaceController>[0]>
       controller.execute(command, () => state, (next) => {
         state = next
       }),
+    entry: (path: string) => {
+      const entry = state.entries.find((item) => item.path === path)
+      assert.isDefined(entry, `Expected an entry at ${path}`)
+
+      return entry
+    },
     state: () => state,
     edit: (source: string) => {
       state = controller.edit(state, source)
@@ -122,8 +128,8 @@ test("refresh recovers the selection after a recursive deletion partially fails"
     expect(yield* workspace.execute({ operation: "New folder", name: "src/zlocked" })).toBe(true)
     expect(yield* workspace.execute({ operation: "New file", name: "src/zlocked/a.js" })).toBe(true)
     yield* workspace.execute({ role: "editor" })
-    yield* workspace.execute({ select: workspace.state().entries.find((entry) => entry.path === "/src/value.js")! })
-    yield* workspace.execute({ select: workspace.state().entries.find((entry) => entry.path === "/src")! })
+    yield* workspace.execute({ select: workspace.entry("/src/value.js") })
+    yield* workspace.execute({ select: workspace.entry("/src") })
 
     expect(yield* workspace.execute("deleteEntry")).toBe(false)
     expect(workspace.state().error).toContain("AccessDenied")
@@ -146,7 +152,7 @@ test("reopening a checkpoint replaces later editor text and namespace changes", 
     workspace.edit("unsaved text")
     expect(yield* workspace.execute("reopen")).toBe(true)
     expect(workspace.state().entries.map((entry) => entry.path)).not.toContain("/uncommitted.js")
-    yield* workspace.execute({ select: workspace.state().entries.find((entry) => entry.path === "/src/value.js")! })
+    yield* workspace.execute({ select: workspace.entry("/src/value.js") })
     expect(workspace.state()).toMatchObject({ source: "export const value = 32", dirty: false })
   })))
 

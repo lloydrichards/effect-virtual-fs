@@ -2,7 +2,7 @@ import * as BrowserWorker from "@effect/platform-browser/BrowserWorker"
 import { Deferred, Effect, Fiber, Layer, Predicate } from "effect"
 import type { FromServerEncoded, RequestEncoded } from "effect/rpc/RpcMessage"
 import { WorkerPlatform } from "effect/workers/Worker"
-import { expect, test } from "vitest"
+import { assert, expect, test } from "vitest"
 import { workspaceWorkerSpawner } from "../../app/lib/playground/worker-spawner"
 
 const request = (id: number, tag: string, payload: unknown): RequestEncoded => ({
@@ -55,7 +55,8 @@ test("a write queued before a worker fails cannot change its replacement workspa
 
       const file = { role: "editor", path: "/src/value.js" }
       yield* worker.send(request(2, "mutate", { ...file, _tag: "write", text: "stale write" }))
-      first!.postMessage("crash")
+      assert.isDefined(first, "Expected the initial workspace worker to be running")
+      first.postMessage("crash")
       const failure = yield* Fiber.join(failedRun)
       expect(failure.reason._tag).toBe("WorkerReceiveError")
 
