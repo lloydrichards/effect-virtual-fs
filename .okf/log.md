@@ -1,5 +1,9 @@
 # Bundle update log
 
+## 2026-12-29
+
+- Block [non-null assertions](decisions/repository-validation.md) across the full lint scope.
+
 ## 2026-12-28
 
 - Separate [offline JEV qualification](workflows/evidence-and-validation.md) from optional paid PR review.

@@ -104,7 +104,6 @@ export default defineConfig({
     "unicorn/prefer-set-has": "off",
     "typescript/no-empty-interface": "off",
     "typescript/no-namespace": "off",
-    "typescript/no-non-null-assertion": "off",
     "typescript/no-dynamic-delete": "off",
     "typescript/no-invalid-void-type": "off",
     "typescript/no-unsafe-function-type": "off",

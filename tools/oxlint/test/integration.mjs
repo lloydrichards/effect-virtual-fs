@@ -21,6 +21,8 @@ export const execute = Effect.fnUntraced(function*() {
 })
 
 export const payload = { _tag: "Missing", reason: "example" }
+
+export const first = (items: ReadonlyArray<string>) => items[0]!
 `
 
   const publicFile = "packages/core/src/scope.ts"
@@ -36,6 +38,13 @@ export const payload = { _tag: "Missing", reason: "example" }
   const scope = await lintRootFixtures(Object.fromEntries(scopeFiles.map((filename) => [filename, scopeSource])))
 
   assert.deepEqual(scope.participants, scopeFiles.toSorted())
+
+  assert.deepEqual(
+    scope.diagnostics.filter(({ code }) => code === "typescript(no-non-null-assertion)")
+      .map(({ filename, severity }) => `${filename} ${severity}`).sort(),
+    scopeFiles.toSorted().map((filename) => `${filename} error`),
+    "Non-null assertions must fail in public and internal source, tests and applications"
+  )
 
   const aliasRule = "anti-slop(require-public-internal-alias-type)"
 

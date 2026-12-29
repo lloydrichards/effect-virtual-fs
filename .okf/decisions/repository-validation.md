@@ -43,7 +43,7 @@ sources:
     title: Custom rule provenance and local contract
   - resource: ../../packages/effect-preview/upstream/manifest.json
     title: Imported engine provenance
-generated: { by: codex/okf, at: "2026-12-28T01:49:00+01:00" }
+generated: { by: codex/okf, at: "2026-12-29T06:11:00+01:00" }
 ---
 
 # Repository validation policy
@@ -104,8 +104,8 @@ When translating a failure into another error, preserve its cause locally. Keep 
 messages and other serialized contracts that omit the original failure.
 
 Use `bun run lint:audit` to measure candidates across the included files. The coverage registry records full checks,
-area promotions and audit-only rules. Wrapped plugins also check changed lines outside promoted areas. Lint rejects explicit `any` throughout
-the lint scope. Non-null assertions are blocked in promoted areas. A bounded retry can be appropriate
+area promotions and audit-only rules. Wrapped plugins also check changed lines outside promoted areas. Lint rejects explicit `any` and non-null assertions
+throughout the lint scope. A bounded retry can be appropriate
 when every failure is transient, so review missing retry filters in the audit. Keep assertionless tests, sleeps and
 timeouts under review because Effect failures and runtime readiness probes can be meaningful test outcomes.
 
