@@ -9,6 +9,7 @@ import {
   Exit,
   Fiber,
   Layer,
+  Order,
   Predicate,
   Result,
   Scheduler,
@@ -2547,6 +2548,7 @@ describe("reference mutations", () => {
             const fs = yield* Vfs.Caller
             const root = yield* fs.root
 
+            let revision = (yield* fs.stat(root)).revision
             const racers = 16
 
             const results = yield* Effect.forEach(
@@ -2555,17 +2557,17 @@ describe("reference mutations", () => {
               { concurrency: racers }
             )
 
-            const ordered = [...results].sort((left, right) => left.directory.before < right.directory.before ? -1 : 1)
+            const ordered = [...results].sort(Order.mapInput(Order.BigInt, (result) => result.directory.before))
 
             assert.strictEqual(ordered.length, racers)
-            const [first, ...rest] = ordered
-            assert.isDefined(first)
-            let previous = first.directory
 
-            for (const { directory } of rest) {
-              assert.strictEqual(previous.after, directory.before)
-              previous = directory
+            for (const { directory } of ordered) {
+              assert.strictEqual(directory.before, revision)
+              assert.isTrue(directory.after > directory.before)
+              revision = directory.after
             }
+
+            assert.strictEqual(revision, (yield* fs.stat(root)).revision)
           }).pipe(Effect.provide(Testing.layer()))
       )
     })
