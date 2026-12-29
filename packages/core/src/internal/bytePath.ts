@@ -32,7 +32,11 @@ const BytePathProto: BytePath = {
     return sameBytes(bytePaths.get(this), bytePaths.get(that))
   },
   [Hash.symbol](this: BytePath): number {
-    return hashBytes(bytePaths.get(this)!)
+    const bytes = bytePaths.get(this)
+
+    if (bytes === undefined) throw new TypeError("Invalid BytePath receiver")
+
+    return hashBytes(bytes)
   },
   pipe() {
     return pipeArguments(this, arguments)
