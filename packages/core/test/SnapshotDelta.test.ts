@@ -734,8 +734,10 @@ it.layer(BunCrypto.layer)("snapshot deltas", (it) => {
       assert.isTrue(first.every(Object.isFrozen))
       const paths = yield* Effect.forEach(first, (change) => Vfs.pathToBytes(change.path))
       assert.deepStrictEqual(paths, [encoder.encode("/time"), new Uint8Array([47, 128]), new Uint8Array([47, 255])])
-      paths[1]![1] = 0
-      assert.deepStrictEqual(yield* Vfs.pathToBytes(second[1]!.path), new Uint8Array([47, 128]))
+      assert.isDefined(paths[1])
+      assert.isDefined(second[1])
+      paths[1][1] = 0
+      assert.deepStrictEqual(yield* Vfs.pathToBytes(second[1].path), new Uint8Array([47, 128]))
 
       const filtered = yield* Vfs.inspectSnapshotDelta(baseSnapshot, firstDelta)
       assert.isFalse(
@@ -941,6 +943,15 @@ describe("delta fixtures", () => {
     return JSON.parse(decoder.decode(input)) as StoredDocument
   }
 
+  const singleAddition = (source: StoredDocument) => {
+    assert.strictEqual(source.changes.length, 1)
+    const [added] = source.changes
+    assert.isDefined(added)
+    assert.strictEqual(added._tag, "Added")
+
+    return added
+  }
+
   const encodeDocument = (value: typeof Schema.Unknown.Type): Uint8Array => encoder.encode(JSON.stringify(value))
 
   const customLimits = (overrides: Partial<Vfs.SnapshotDeltaLimits>): Vfs.SnapshotDeltaLimits => ({
@@ -979,7 +990,7 @@ describe("delta fixtures", () => {
           new Uint8Array([0xc3, 0x28]),
           encoder.encode("{"),
           encodeDocument({ ...source, unexpected: true }),
-          encodeDocument({ ...source, changes: [{ ...source.changes[0], unexpected: true }] })
+          encodeDocument({ ...source, changes: [{ ...singleAddition(source), unexpected: true }] })
         ]
 
         for (const input of cases) assert.isDefined(yield* reject(input))
@@ -992,8 +1003,9 @@ describe("delta fixtures", () => {
       Effect.gen(function*() {
         const { encoded } = yield* encodedDelta
         const source = document(encoded)
-        const added = source.changes[0]!
-        const node = added.node!
+        const added = singleAddition(source)
+        const node = added.node
+        assert.isDefined(node)
 
         const encodingCases = [
           [{ ...source, base: "A" }, "digest"],
@@ -1058,14 +1070,16 @@ describe("delta fixtures", () => {
         const target = yield* volume.snapshot
         const encoded = yield* Schema.encodeEffect(Vfs.SnapshotDeltaFromBytes())(yield* Vfs.diffSnapshots(base, target))
         const source = document(encoded)
-        const updated = source.changes.find(Predicate.isTagged("Updated"))!
-        assert.deepStrictEqual(updated.differences?.slice(0, 2), ["content", "mode"])
-        const differences = updated.differences!
+        const updated = source.changes.find(Predicate.isTagged("Updated"))
+        assert.isDefined(updated)
+        const differences = updated.differences
+        assert.isDefined(differences)
+        assert.deepStrictEqual(differences.slice(0, 2), ["content", "mode"])
 
         for (
           const forged of [
             [...differences].reverse(),
-            [differences[0]!, ...differences],
+            ["content", ...differences],
             ["kind", ...differences]
           ]
         ) {
@@ -1081,7 +1095,7 @@ describe("delta fixtures", () => {
       Effect.gen(function*() {
         const { base, encoded } = yield* encodedDelta
         const source = document(encoded)
-        const added = source.changes[0]
+        const added = singleAddition(source)
         assert.isDefined(yield* reject(encodeDocument({ ...source, changes: [added, added] })))
         assert.isDefined(
           yield* reject(encodeDocument({
@@ -1111,7 +1125,7 @@ describe("delta fixtures", () => {
       Effect.gen(function*() {
         const { base, encoded } = yield* encodedDelta
         const source = document(encoded)
-        const change = source.changes[0]!
+        const change = singleAddition(source)
         const reordered = Object.fromEntries(Object.entries(change).reverse())
 
         const delta = yield* Schema.decodeEffect(Vfs.SnapshotDeltaFromBytes())(
@@ -1275,24 +1289,29 @@ describe("delta fixtures", () => {
         const encoded = yield* Schema.encodeEffect(Vfs.SnapshotDeltaFromBytes())(yield* Vfs.diffSnapshots(base, target))
         const source = document(encoded)
         const [updated, added] = source.changes
-        assert.deepStrictEqual([updated?.path, updated?.differences, added?.path], [
+        assert.isDefined(updated)
+        assert.isDefined(added)
+        assert.isDefined(updated.node)
+        assert.isDefined(added.node)
+        assert.isDefined(added.node.metadata)
+        assert.deepStrictEqual([updated.path, updated.differences, added.path], [
           "L2Y=",
           ["content", "mode"],
           "L2c="
         ])
-        const file = { _tag: "file", metadata: added!.node!.metadata!, content: { _tag: "Inline", bytes: "BA==" } }
+        const file = { _tag: "file", metadata: added.node.metadata, content: { _tag: "Inline", bytes: "BA==" } }
 
         // A change the base does not bear out names itself; only a target identity the changes miss names `changes`.
         const cases: ReadonlyArray<readonly [string, ReadonlyArray<StoredChange>, string]> = [
-          ["forged differences", [{ ...updated!, differences: ["content"] }, added!], "changes.0.differences"],
+          ["forged differences", [{ ...updated, differences: ["content"] }, added], "changes.0.differences"],
           [
             "addition at an existing path",
-            [{ _tag: "Added", path: "L2Y=", kind: "file", node: updated!.node! }],
+            [{ _tag: "Added", path: "L2Y=", kind: "file", node: updated.node }],
             "changes.0"
           ],
           [
             "removal of a missing path",
-            [updated!, added!, { _tag: "Removed", path: "L3o=", kind: "file" }],
+            [updated, added, { _tag: "Removed", path: "L3o=", kind: "file" }],
             "changes.2"
           ],
           ["removal of the wrong kind", [{ _tag: "Removed", path: "L2Q=", kind: "file" }], "changes.0"],
@@ -1307,7 +1326,7 @@ describe("delta fixtures", () => {
             [{ _tag: "Added", path: "L3gvZw==", kind: "file", node: file }],
             "parent"
           ],
-          ["a change missing from the summary", [updated!], "changes"]
+          ["a change missing from the summary", [updated], "changes"]
         ]
 
         for (const [label, changes, field] of cases) {

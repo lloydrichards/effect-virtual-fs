@@ -6,6 +6,7 @@
   "typescript/no-explicit-any": "all",
   "typescript/no-non-null-assertion": [
     "core-bench",
+    "core-test",
     "core-tools",
     "demo-agent-tools",
     "demo-agent-tools-test",
