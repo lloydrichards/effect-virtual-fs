@@ -2557,8 +2557,14 @@ describe("reference mutations", () => {
 
             const ordered = [...results].sort((left, right) => left.directory.before < right.directory.before ? -1 : 1)
 
-            for (let index = 1; index < ordered.length; index++) {
-              assert.strictEqual(ordered[index - 1]!.directory.after, ordered[index]!.directory.before)
+            assert.strictEqual(ordered.length, racers)
+            const [first, ...rest] = ordered
+            assert.isDefined(first)
+            let previous = first.directory
+
+            for (const { directory } of rest) {
+              assert.strictEqual(previous.after, directory.before)
+              previous = directory
             }
           }).pipe(Effect.provide(Testing.layer()))
       )

@@ -199,9 +199,9 @@ it("should order durability levels from weakest to strongest when comparing publ
     "survives-power-loss"
   ]
 
-  for (let actual = 0; actual < levels.length; actual++) {
-    for (let required = 0; required < levels.length; required++) {
-      assert.strictEqual(Vfs.isVolumeDurabilityAtLeast(levels[actual]!, levels[required]!), actual >= required)
+  for (const [actualRank, actual] of levels.entries()) {
+    for (const [requiredRank, required] of levels.entries()) {
+      assert.strictEqual(Vfs.isVolumeDurabilityAtLeast(actual, required), actualRank >= requiredRank)
     }
   }
 })
@@ -411,7 +411,8 @@ describe("reference keys", () => {
         const root = yield* volume.referenceKey(yield* fs.root)
         const secret = yield* keyOf("/secret/f")
         const altered = secret.tag.slice()
-        altered[0] = altered[0]! ^ 1
+        assert.isDefined(altered[0])
+        altered[0] ^= 1
 
         for (
           const forged of [{ ...root, ino: secret.ino }, { ...root, ino: root.ino + 1n }, { ...secret, tag: altered }]
@@ -572,9 +573,11 @@ describe("restored volume parity", () => {
       outcomes.push({ result, state, events, usage: yield* volume.usage })
     }
 
-    assert.deepStrictEqual(outcomes[1], outcomes[0], "overlay differs from restored snapshot")
+    const [restoredOutcome, overlayOutcome] = outcomes
+    assert.isDefined(overlayOutcome)
+    assert.deepStrictEqual(overlayOutcome, restoredOutcome, "overlay differs from restored snapshot")
 
-    return outcomes[1]!
+    return overlayOutcome
   })
 
   describe("overlay parity with restored snapshots", () => {

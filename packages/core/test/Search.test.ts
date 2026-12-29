@@ -480,8 +480,10 @@ describe("snapshot filename search", () => {
         yield* caller.mkdir("/sentinel")
         const events = yield* changes
         assert.strictEqual(events.length, 1)
-        assert.strictEqual(events[0]!._tag, "Create")
-        assert.deepStrictEqual(yield* Vfs.pathToBytes(events[0]!.path), new TextEncoder().encode("/sentinel"))
+        const [event] = events
+        assert.isDefined(event)
+        assert.strictEqual(event._tag, "Create")
+        assert.deepStrictEqual(yield* Vfs.pathToBytes(event.path), new TextEncoder().encode("/sentinel"))
       }).pipe(Effect.provide(store))
     })
   })
@@ -950,7 +952,9 @@ describe("content search", () => {
           yield* caller.mkdir("/sentinel")
           const events = yield* changes
           assert.strictEqual(events.length, 1)
-          assert.deepStrictEqual(yield* Vfs.pathToBytes(events[0]!.path), encoder.encode("/sentinel"))
+          const [event] = events
+          assert.isDefined(event)
+          assert.deepStrictEqual(yield* Vfs.pathToBytes(event.path), encoder.encode("/sentinel"))
         }).pipe(Effect.provide(store))
       })
     })
