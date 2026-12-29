@@ -57,8 +57,6 @@ try {
   await mkdir(path.join(directory, "src"))
 
   for (const [rule, { filename = "case.ts", ...cases }] of Object.entries(ruleCases)) {
-    const filePath = path.join(directory, filename)
-
     const config = {
       jsPlugins: policy.jsPlugins.filter((plugin) => rule.startsWith(plugin.name + "/")).map((plugin) => ({
         ...plugin,
@@ -75,7 +73,9 @@ try {
     for (const [kind, sources] of Object.entries(cases)) {
       assert(sources.length > 0, `${rule} needs ${kind} fixtures`)
 
-      for (const [index, source] of sources.entries()) {
+      for (const [index, fixture] of sources.entries()) {
+        const source = typeof fixture === "string" ? fixture : fixture.source
+        const filePath = path.join(directory, fixture.filename ?? filename)
         await writeFile(filePath, source + "\n")
 
         const result = Bun.spawnSync([

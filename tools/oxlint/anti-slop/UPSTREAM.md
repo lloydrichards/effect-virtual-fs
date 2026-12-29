@@ -80,5 +80,7 @@ The assertion matcher recognizes Effect test methods, @effect/vitest imports and
 Success of a yielded operation can be the observable assertion, so assertionless tests remain review candidates.
 The retry check runs independently of timeout review. Timed polling and slow integration probes need individual review.
 The assertion audit skips discarded lazy Effect constructors. Constant folding treats throwing arithmetic as unknown.
-The retry rule resolves imports of `flakyTest` from `@effect/vitest`, including aliases.
+Assertion identity comparisons preserve whitespace inside string keys.
+The retry rule resolves test aliases, shared options and imports of `flakyTest` from `@effect/vitest`.
+It checks nested `test` settings in Vite or Vitest configuration.
 The local versions use checked indexed access and omit unused vendor types and unrelated rules.

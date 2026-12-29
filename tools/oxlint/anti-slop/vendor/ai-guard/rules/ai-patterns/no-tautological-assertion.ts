@@ -456,7 +456,8 @@ export const noTautologicalAssertion = defineRule({
       methods: new Map(),
       expectNames: new Set(["expect"])
     }
-    const normalized = (node: TSESTree.Node): string => sourceCode.getText(node).replace(/\s+/g, "")
+    // Discard trivia between tokens but keep spaces inside literal keys such as files["a b"].
+    const normalized = (node: TSESTree.Node): string => sourceCode.getTokens(node).map((token) => token.value).join("")
 
     function checkExpect(expectCall: TSESTree.CallExpression): void {
       const subjectNode = expectCall.arguments[0]

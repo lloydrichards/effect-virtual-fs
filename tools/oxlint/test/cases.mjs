@@ -36,12 +36,16 @@ export const ruleCases = {
   "ai-guard/no-tautological-assertion": {
     filename: "case.test.ts",
     "valid": [
+      "assert.strictEqual(files[\"a b\"], files[\"ab\"])",
+      "expect(files[\"name \"]).toEqual(files[\"name\"])",
       "import { expect } from \"vitest\"; expect(() => expect(1n / 0n).toBe(0n)).toThrow(RangeError)",
       "expect(() => expect(1n + 1).toBe(2)).toThrow(TypeError)",
       "expect(() => expect(+1n).toBe(1)).toThrow(TypeError)",
       "import {it,expect} from \"vitest\"; it(\"loads\",()=>expect(load()).toEqual(x))"
     ],
     "invalid": [
+      "assert.strictEqual(files[ \"a b\" ], files[\"a b\"])",
+      "expect(files[\"a b\"]).toEqual(files[ /* key */ \"a b\" ])",
       "import { expect } from \"vitest\"; expect(() => expect(1n / 0n).toBe(0n)).toThrow(RangeError); expect(2 + 3).toBe(5)",
       "import {it,expect} from \"vitest\"; it(\"loads\",()=>expect(x).toEqual(x))"
     ]
@@ -77,10 +81,14 @@ export const ruleCases = {
   "landmines/review-timeout": {
     filename: "case.test.ts",
     valid: [
+      "const opts = { retry: 0 }; it(\"reads\", opts, run)",
       "it.effect.prop(\"reads\", { timeout: arb }, check)",
       "it(\"reads\", run)"
     ],
     invalid: [
+      "import { test } from \"node:test\"; test(\"reads\", {timeout:10000}, run)",
+      "import spec from \"node:test\"; spec(\"reads\", {timeout:10000}, run)",
+      "import { test } from \"bun:test\"; test(\"reads\", run, 5000)",
       "it.effect.prop(\"reads\", [arb], check, {timeout:10000})",
       "it.prop(\"reads\", [arb], check, 5000)",
       "it.effect(\"reads\", {timeout:10000}, run)"
@@ -89,6 +97,19 @@ export const ruleCases = {
   "landmines/no-flake-masking": {
     filename: "case.test.ts",
     "valid": [
+      {
+        filename: "vitest.config.ts",
+        source:
+          "const payload = { test: {retry:3} }; export default { define: {payload: JSON.stringify(payload)}, test: {retry:0} }"
+      },
+      "import {defineConfig} from \"vitest/config\"; const payload = {test:{retry:3}}; defineConfig(() => ({define:{payload}, test:{retry:0}}))",
+      "import {defineConfig} from \"other\"; defineConfig({test:{retry:3}})",
+      "const settings = {test: {retry: 3}, production: {retry: 1}}",
+      "import { it as spec } from \"@effect/vitest\"; function f(spec) { spec.effect.prop(\"x\", [arb], fn, {retry: 3}) }",
+      "import { it as spec } from \"other\"; spec(\"x\", fn, {retry: 2})",
+      "const opts = {retry: 3}; opts.retry = 0; it.effect.prop(\"x\", [arb], fn, opts)",
+      "const opts = {retry: 0}; it(\"x\", opts, fn)",
+      "import { defineConfig } from \"vitest/config\"; defineConfig({ test: { retry: 0 } })",
       "import { flakyTest } from \"other\"; flakyTest(check)",
       "import { flakyTest as again } from \"@effect/vitest\"; function run(again) { again(check) }",
       "it(\"runs\", {retry:0},run)",
@@ -98,6 +119,21 @@ export const ruleCases = {
       "it(\"loads\", run)"
     ],
     "invalid": [
+      { filename: "vitest.config.ts", source: "const options = {test:{retry:3}}; export default options" },
+      { filename: "vite.config.cjs", source: "module.exports = {test:{retry:2}}" },
+      "import {defineConfig} from \"vitest/config\"; defineConfig(() => ci ? {test:{retry:3}} : {})",
+      "import {defineConfig} from \"vitest/config\"; defineConfig(() => ({ test: {retry:3} }))",
+      "import {defineConfig} from \"vitest/config\"; const options = {test:{retry:3}}; defineConfig(options)",
+      "import {defineConfig} from \"vite\"; defineConfig(function () { const options={test:{retry:3}}; return options })",
+      "import {defineConfig} from \"vitest/config\"; defineConfig({test:{projects:[{test:{retry:3}}]}})",
+      "import * as v from \"vitest/config\"; v.defineProject({test:{retry:3}})",
+      "import { it as spec } from \"@effect/vitest\"; spec.effect.prop(\"x\", [arb], fn, {retry: 3})",
+      "import * as V from \"@effect/vitest\"; V.it.effect.prop(\"x\", [arb], fn, {retry: 3})",
+      "const opts = {retry: 3}; it.effect.prop(\"x\", [arb], fn, opts)",
+      "import { test as spec } from \"vitest\"; const opts = { retry: 2 } as const; spec(\"x\", opts, fn)",
+      "const opts = {retry: 3}; it(\"a\", opts, fn); it(\"b\", opts, fn)",
+      "import { defineConfig as config } from \"vitest/config\"; config({ test: { retry: 3 } })",
+      "const opts = {retry: 3}; vi.setConfig(opts)",
       "import { it, flakyTest } from \"@effect/vitest\"; it.effect(\"runs\", () => flakyTest(check))",
       "import { flakyTest as again } from \"@effect/vitest\"; again(check)",
       "import * as V from \"@effect/vitest\"; V.flakyTest(check)",
