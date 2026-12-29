@@ -731,8 +731,10 @@ describe("confined watch delivery", () => {
           yield* owner.remove("/tenant/dir", { recursive: true })
           const events = yield* Stream.runCollect(stream)
           assert.strictEqual(events.length, 1)
-          assert.strictEqual(events[0]!._tag, "Rescan")
-          assert.strictEqual(yield* pathText(events[0]!.path), "/dir/alias-7")
+          const [event] = events
+          assert.isDefined(event)
+          assert.strictEqual(event._tag, "Rescan")
+          assert.strictEqual(yield* pathText(event.path), "/dir/alias-7")
         }).pipe(Effect.provide(Testing.layer({ volume: { maxWatchEvents: 3 } }))))
 
       it.effect("applies recursive depth to directory children at publication", () =>
