@@ -60,5 +60,9 @@ export const buildWorkspace = Effect.fnUntraced(function*(workspace: FileAccess)
     catch: PlaygroundError.fromCause
   })
 
-  return { code: result.outputFiles[0]!.text, reads: [...reads] }
+  const [bundle] = result.outputFiles
+
+  if (!bundle) return yield* new PlaygroundError({ message: "The build produced no bundle" })
+
+  return { code: bundle.text, reads: [...reads] }
 })

@@ -61,7 +61,7 @@ export const makeRenderSession = Effect.fnUntraced(function*(
   let session: Session | undefined
 
   const renderTile = Effect.fnUntraced(
-    function*(current: Session, tile: number, worker: number, filter: Filter, events: Events) {
+    function*(current: Session, tile: number, worker: number, render: RenderTile, filter: Filter, events: Events) {
       const previous = current.visible.get(tile)
       const version = (current.committed.get(tile) ?? 0) + 1
       const identity = { tile, worker, version, filter }
@@ -74,7 +74,7 @@ export const makeRenderSession = Effect.fnUntraced(function*(
       let stage: "compute" | "publish" | "compose" = "compute"
 
       const process = Effect.gen(function*() {
-        const png = yield* current.workers[worker - 1]!({ source: current.source, bounds, filter })
+        const png = yield* render({ source: current.source, bounds, filter })
 
         stage = "publish"
         const stagingPath = `/staging/${tile}-${version}.png`
@@ -123,10 +123,10 @@ export const makeRenderSession = Effect.fnUntraced(function*(
     })
 
     yield* Queue.offer(events, RenderEvent.cases.planned.make({ tasks }))
-    yield* Effect.forEach(current.workers, (_, index) =>
+    yield* Effect.forEach(current.workers, (render, index) =>
       Effect.forEach(
         tasks.filter(({ worker }) => worker === index + 1),
-        ({ tile, worker }) => renderTile(current, tile, worker, filter, events),
+        ({ tile, worker }) => renderTile(current, tile, worker, render, filter, events),
         { discard: true }
       ), { concurrency: current.setup.workers, discard: true })
     yield* Queue.end(events)

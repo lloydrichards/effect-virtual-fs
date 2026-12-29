@@ -2,6 +2,14 @@ import type { Filter, Source, TileBounds } from "./domain.ts"
 
 const radius = 6
 
+function sample(pixels: Uint8ClampedArray | Float32Array, index: number) {
+  const value = pixels[index]
+
+  if (value === undefined) throw new RangeError(`Pixel sample ${index} is outside the buffer`)
+
+  return value
+}
+
 // The horizontal pass includes rows outside the tile for the vertical pass.
 function blurTile({ height, pixels: input, width }: Source, bounds: TileBounds) {
   const stride = bounds.width * 4
@@ -20,7 +28,7 @@ function blurTile({ height, pixels: input, width }: Source, bounds: TileBounds) 
 
         for (let dx = -radius; dx <= radius; dx++) {
           const column = Math.min(width - 1, Math.max(0, bounds.x + x + dx))
-          sum += input[(y * width + column) * 4 + channel]!
+          sum += sample(input, (y * width + column) * 4 + channel)
         }
 
         horizontal[target + channel] = sum / windowSize
@@ -33,7 +41,7 @@ function blurTile({ height, pixels: input, width }: Source, bounds: TileBounds) 
       let sum = 0
 
       for (let dy = 0; dy < windowSize; dy++) {
-        sum += horizontal[(row + dy) * stride + offset]!
+        sum += sample(horizontal, (row + dy) * stride + offset)
       }
 
       output[row * stride + offset] = sum / windowSize
@@ -60,9 +68,9 @@ export function filterTile(source: Source, bounds: TileBounds, filter: Filter) {
     for (let column = 0; column < bounds.width; column++) {
       const from = ((bounds.y + row) * source.width + bounds.x + column) * 4
       const to = (row * bounds.width + column) * 4
-      const red = input[from]!
-      const green = input[from + 1]!
-      const blue = input[from + 2]!
+      const red = sample(input, from)
+      const green = sample(input, from + 1)
+      const blue = sample(input, from + 2)
 
       if (filter === "sepia") {
         output[to] = 0.393 * red + 0.769 * green + 0.189 * blue
@@ -75,7 +83,7 @@ export function filterTile(source: Source, bounds: TileBounds, filter: Filter) {
         output[to + 2] = filter === "invert" ? 255 - blue : gray
       }
 
-      output[to + 3] = input[from + 3]!
+      output[to + 3] = sample(input, from + 3)
     }
   }
 
