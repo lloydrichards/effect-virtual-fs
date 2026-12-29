@@ -9,11 +9,21 @@ export interface LockRange {
   readonly end: bigint
 }
 
+const makeRange = (offset: bigint, length: bigint): LockRange => ({
+  offset,
+  length,
+  end: length === MAX_OFFSET ? MAX_OFFSET + 1n : offset + length
+})
+
+/** Build a nonempty interval split or merged from validated locks. @internal */
+export const lockRangeBetween = (offset: bigint, end: bigint): LockRange =>
+  makeRange(offset, end === MAX_OFFSET + 1n ? MAX_OFFSET : end - offset)
+
 /** @internal */
 export const lockRange = (offset: bigint, length: bigint): LockRange | undefined => {
   if (length === 0n || (length !== MAX_OFFSET && offset + length > MAX_OFFSET)) return undefined
 
-  return { offset, length, end: length === MAX_OFFSET ? MAX_OFFSET + 1n : offset + length }
+  return makeRange(offset, length)
 }
 
 /** @internal */
