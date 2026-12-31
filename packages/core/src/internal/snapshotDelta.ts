@@ -147,16 +147,10 @@ export const kindOf = (change: Change): SnapshotNodeKind =>
 /** @internal */
 export const payloadDifference = (kind: SnapshotNodeKind) => (kind === "file" ? "content" : "target")
 
-const changesPayload = (kind: SnapshotNodeKind, differences: ReadonlyArray<SnapshotDifference>) =>
-  differences.includes("kind") || differences.includes(payloadDifference(kind))
+const needsPayload = (kind: SnapshotNodeKind, differences: ReadonlyArray<SnapshotDifference> | undefined) =>
+  differences === undefined || differences.includes("kind") || differences.includes(payloadDifference(kind))
 
-/** @internal */
-export const carriesPayload = (change: Change) =>
-  Change.guards.Added(change) ||
-  (Change.guards.Updated(change) && changesPayload(change.afterKind, change.differences))
-
-/** @internal */
-export const carriedPayload = (node: DeltaNode): Path | undefined =>
+const carriedPayload = (node: DeltaNode): Path | undefined =>
   DeltaNode.guards.file(node) ? node.content?.bytes : DeltaNode.guards.symlink(node) ? node.target : undefined
 
 const changesIssue = (changes: ReadonlyArray<Change>): Schema.FilterIssue | undefined => {
@@ -218,7 +212,9 @@ const changesIssue = (changes: ReadonlyArray<Change>): Schema.FilterIssue | unde
 
     if (DeltaNode.guards.directory(node)) continue
 
-    if ((carriedPayload(node) !== undefined) !== carriesPayload(change)) {
+    const differences = Change.guards.Updated(change) ? change.differences : undefined
+
+    if ((carriedPayload(node) !== undefined) !== needsPayload(kind, differences)) {
       return at([index, "node"], "a node carries its payload exactly when the change alters it")
     }
 
@@ -385,8 +381,6 @@ export const side = (value: VolumeState, identity: Merkle.Identity): Side => {
   return { value, identity, groupOf, firstOf }
 }
 
-const groupAt = (side: Side, pathKey: string) => side.groupOf.get(pathKey) ?? pathKey
-
 /** @internal */
 export interface Resolved {
   readonly kind: SnapshotNodeKind
@@ -431,8 +425,7 @@ export const encodeNode = (
 
   if (node.kind !== "directory" && payload === undefined) throw new Error("Missing payload on a file or symlink")
 
-  const bytes = payload !== undefined &&
-      (differences === undefined || changesPayload(node.kind, differences))
+  const bytes = payload !== undefined && needsPayload(node.kind, differences)
     ? CanonicalBase64.encode(payload)
     : undefined
 
@@ -491,6 +484,9 @@ const compare = (base: Side, target: Side): Result.Result<ReadonlyArray<Change>,
   const listed = new Set<string>()
   const pending: Array<readonly [Uint8Array, Node | undefined, Node | undefined]> = []
   const encode = CanonicalBase64.encode
+
+  const linksDiffer = (pathKey: string) =>
+    (base.groupOf.get(pathKey) ?? pathKey) !== (target.groupOf.get(pathKey) ?? pathKey)
 
   const children = (path: Uint8Array, before: Node | undefined, after: Node | undefined) => {
     const names = new Set<string>([
@@ -557,7 +553,7 @@ const compare = (base: Side, target: Side): Result.Result<ReadonlyArray<Change>,
       children(path, before, undefined)
     } else if (before !== undefined && after !== undefined) {
       const same = sameBytes(base.identity.digests.get(before.ino), target.identity.digests.get(after.ino))
-      const hardLinks = groupAt(base, pathKey) !== groupAt(target, pathKey)
+      const hardLinks = linksDiffer(pathKey)
 
       if (same && !hardLinks) continue
       const differences = differencesOf(before, after, hardLinks)
@@ -576,7 +572,7 @@ const compare = (base: Side, target: Side): Result.Result<ReadonlyArray<Change>,
         if (listed.has(pathKey)) continue
         listed.add(pathKey)
 
-        if (groupAt(base, pathKey) === groupAt(target, pathKey)) continue
+        if (!linksDiffer(pathKey)) continue
         const before = lookupNode(base.value, path)
         const after = lookupNode(target.value, path)
 
