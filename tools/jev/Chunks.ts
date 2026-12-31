@@ -1,5 +1,6 @@
 import { Array as Arr } from "effect"
 import ts from "typescript-js"
+import type { ChangedLines } from "../oxlint/anti-slop/modes/changed.ts"
 import type { Question, Review } from "./Review.ts"
 
 const characters = 64_000
@@ -75,22 +76,31 @@ function sections(file: Review) {
   return ranges
 }
 
+// GitHub accepts RIGHT-side comments only on lines present in the PR diff.
+export function firstChange(lines: ChangedLines, first = 1, last = Infinity) {
+  if (lines === "all") return first
+
+  for (const line of lines) {
+    if (line >= first && line <= last) return line
+  }
+
+  return undefined
+}
+
 function inSection(file: Review, question: Question, first: number, last: number) {
   const { line, ...rest } = question
   const span = question.span
+  const start = Math.max(first, span?.first ?? first)
+  const end = Math.min(last, span?.last ?? last)
 
-  if (span && (span.last < first || span.first > last)) return []
+  if (start > end) return []
 
-  // A file observation must never be pinned to a change in some other section.
-  if (!span && file.lines) {
-    if (file.lines === "all") return [{ ...rest, line: first }]
+  // Preserve edits on a multiline binding before the function itself. In later
+  // excerpts an inline comment needs a fresh anchor within the visible body.
+  if (line !== undefined && line >= first && line <= last) return [question]
+  const anchor = file.lines && firstChange(file.lines, start, end)
 
-    for (const changed of file.lines) {
-      if (changed >= first && changed <= last) return [{ ...rest, line: changed }]
-    }
-  }
-
-  return [line !== undefined && line >= first && line <= last ? question : rest]
+  return [anchor === undefined ? rest : { ...rest, line: anchor }]
 }
 
 export function requests(file: Review): ReadonlyArray<Request> {

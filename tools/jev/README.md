@@ -34,7 +34,7 @@ exceeds the limit, several requests can cover the same lines with different ques
 repository-relative path and the applicable questions to OpenAI. Inspect the selection and contents before authorizing
 a live review. Keep secrets out of source and provide OPENAI_API_KEY through the environment only for the live command.
 Manual reviews make fresh requests. A committed review uses `--base <sha> --head <sha> --json` and requires that
-exact preview manifest through `--approved` when sending. Each preview lists the selected rule IDs and their file
+exact preview manifest or its `sha256:` approval ID through `--approved` when sending. Each preview lists the selected rule IDs and their file
 or function scopes. The manifest binds selections and ranges to each file path and Git blob. Preview again if they change.
 
 Use `--send --json` only for authorized live reviews. Inspect unanswered questions, failures, deferred files and
@@ -52,7 +52,9 @@ file count. For incomplete reviews the summary lists up to ten paths per categor
 requests, failed requests and partially answered files. Retargeting or rewriting the base can mark a prior review outdated.
 
 For a manual review, preview the exact commits with the default branch's reviewer. Supply the PR number, full
-base and head SHAs and the JSON manifest to the workflow dispatch. Dispatching approves the paid review and publication.
+base and head SHAs and the JSON manifest or approval ID to the workflow dispatch. The preview prints the ID
+to stderr. Use it for large manifests that exceed the dispatch input limit. The runner recomputes the ID from
+the exact JSON before sending. Dispatching approves the paid review and publication.
 
 ```sh
 bun run lint:jev --base "$base" --head "$head" --json
