@@ -3,6 +3,7 @@ import { Array as Arr, ConfigProvider, Effect, Layer, Option, Predicate, Schema,
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { fail } from "node:assert"
 import { accuracy, benchmark, benchmarkIds, calibration } from "./Calibration.ts"
+import { requests } from "./Chunks.ts"
 import { cacheEntries, eligible, openAi, preview, questions, review, reviewAll } from "./Review.ts"
 import { fowler, source as sourceRules, tests } from "./Rules.ts"
 
@@ -100,7 +101,8 @@ const requestBody = Schema.fromJsonString(
 function provider(
   answers: ReadonlyArray<object>,
   aggregateOnly = false,
-  tokens = 10000
+  tokens = 10000,
+  respond?: (body: typeof requestBody.Type) => ReadonlyArray<object> | undefined
 ) {
   const http = HttpClient.make((request, url) =>
     Effect.gen(function*() {
@@ -116,7 +118,9 @@ function provider(
         new TextDecoder().decode(request.body.body)
       ).pipe(Effect.orDie)
 
-      if (Text.startsWith(body.input, "File: packages/core/src/Unavailable.ts")) {
+      const reply = respond ? respond(body) : answers
+
+      if (!reply || Text.startsWith(body.input, "File: packages/core/src/Unavailable.ts")) {
         return HttpClientResponse.fromWeb(
           request,
           Response.json(
@@ -132,15 +136,17 @@ function provider(
         )
       }
 
-      expect(body.input).toContain("2| function second()")
-      expect(body.input).not.toContain("offline-test")
-      expect(body.model).toBe("gpt-6-luna")
-      expect(body.questions).toHaveLength(batch.length)
-      expect(body.questions.at(0)).toMatchObject({
-        name: "q0",
-        type: "predicate"
-      })
-      expect(body.questions.at(-1)?.instructions).toContain("2:1-2:30")
+      if (!respond) {
+        expect(body.input).toContain("2| function second()")
+        expect(body.input).not.toContain("offline-test")
+        expect(body.model).toBe("gpt-6-luna")
+        expect(body.questions).toHaveLength(batch.length)
+        expect(body.questions.at(0)).toMatchObject({
+          name: "q0",
+          type: "predicate"
+        })
+        expect(body.questions.at(-1)?.instructions).toContain("2:1-2:30")
+      }
 
       return HttpClientResponse.fromWeb(
         request,
@@ -148,7 +154,7 @@ function provider(
           id: "dec_offline",
           object: "decision",
           model: body.model,
-          answers,
+          answers: reply,
           usage: {
             input_tokens: tokens,
             output_tokens: 0,
@@ -234,20 +240,115 @@ it("prices aggregate cache writes at the default TTL", () =>
     )
   ))
 
-it("rejects oversized batches before calling the provider", () =>
+const largeTest = (count: number) => {
+  const path = "packages/core/test/Example.test.ts"
+  const text = Array.from({ length: count }, (_, i) => `// ${i} ${"x".repeat(33000)}`).join("\r\n")
+  const lines = new Set([2])
+
+  return { path, blob: "large", text, lines, questions: questions(path, text, lines) }
+}
+
+const answerAll = (body: typeof requestBody.Type) =>
+  body.questions.map(({ name }) => ({ name, type: "predicate", probability: 1 }))
+
+it("splits questions without repeating them and binds each part to its preview", () =>
   Effect.runPromise(
-    reviewAll([
-      { ...input, questions: Arr.flatten(Arr.replicate(batch, 401)) }
-    ]).pipe(
-      Effect.map((audit) => {
-        expect(audit.incomplete).toBe(1)
+    Effect.gen(function*() {
+      const file = { ...input, blob: "many", questions: Arr.take(Arr.flatten(Arr.replicate(batch, 18)), 401) }
+      const plan = preview(file)
+      expect(plan.requests).toBe(2)
+      expect(plan.chunks?.map((c) => [c.part, c.selection.length])).toEqual([[1, 400], [2, 1]])
+      const audit = yield* reviewAll([file], true)
+      expect(audit).toMatchObject({ sent: 2, eligible: 1, incomplete: 0 })
+      expect(audit.reports.map((r) => r.scores.length)).toEqual([400, 1])
+      const cached = cacheEntries([file], audit.reports)
+      expect(yield* reviewAll([file], true, cached)).toMatchObject({ cached: 2, sent: 0 })
+    }).pipe(Effect.provide(provider([], false, 10000, answerAll)))
+  ))
 
-        expect(audit.failures).toEqual([])
+it("keeps complete statements together and asks only about functions visible in each excerpt", () => {
+  const text = [
+    `const first = "${"a".repeat(35000)}"`,
+    "function second() {",
+    `  const name = "${"b".repeat(20000)}"`,
+    `  return name + "${"c".repeat(20000)}"`,
+    "}"
+  ].join("\n")
 
-        return expect(audit.oversizedPaths).toEqual([path])
-      }),
-      Effect.provide(provider([]))
-    )
+  const lines = new Set([3])
+  const parts = requests({ path, text, lines, questions: questions(path, text, lines) })
+
+  expect(parts.map((r) => r.text).join("")).toBe(text)
+  expect(parts.map((r) => r.chunk)).toEqual([{ first: 1, last: 1, part: 1 }, { first: 2, last: 5, part: 1 }])
+  expect(parts[0]?.questions.every((q) => q.scope === "file" && q.line === undefined)).toBe(true)
+  expect(parts[1]?.questions.some((q) => q.scope === "2:1-5:1" && q.line === 3)).toBe(true)
+})
+
+it("keeps a spanning function in every relevant section even with a function-only filter", () => {
+  const text = ["function longName() {", ...Array.from({ length: 4 }, () => "// " + "x".repeat(34000)), "}"].join("\n")
+  const rule = Option.some("anti-slop-martinfowler-jev/mysterious-name")
+  const selected = questions(path, text, new Set([4]), rule)
+  const parts = requests({ path, text, questions: selected })
+  expect(parts.length).toBeGreaterThan(1)
+  expect(parts.map((r) => r.text).join("")).toBe(text)
+  expect(parts.every((r) => r.text.length <= 64000 && r.questions[0]?.scope === "1:1-6:1")).toBe(true)
+  expect(parts.flatMap((r) => r.questions.map((q) => q.line)).filter(Boolean)).toEqual([4])
+})
+
+it("numbers CRLF excerpts globally and caches only matching ranges without misplacing findings", () =>
+  Effect.runPromise(
+    Effect.gen(function*() {
+      const file = largeTest(3)
+      const audit = yield* reviewAll([file], true)
+      expect(audit).toMatchObject({ sent: 3, eligible: 1, incomplete: 0, deferred: 0 })
+      expect(audit.reports.map((r) => r.findings[0]?.line)).toEqual([undefined, 2, undefined])
+      expect(audit.estimatedUsd).toBeCloseTo(3 * 0.00111, 8)
+      const cached = cacheEntries([file], audit.reports)
+      const moved = { ...file, lines: new Set([3]), questions: questions(file.path, file.text, new Set([3])) }
+      const replay = yield* reviewAll([moved], true, cached.slice(1))
+      expect(replay).toMatchObject({ sent: 1, cached: 2, incomplete: 0 })
+      expect(replay.reports.map((r) => r.findings[0]?.line)).toEqual([undefined, undefined, 3])
+    }).pipe(Effect.provide(provider([], false, 10000, (body) => {
+      const line = body.input.split("\n")[1]
+      expect(line).toMatch(/^[123]\| \/\//u)
+      expect(body.input.split("\n")).toHaveLength(2)
+      const number = Number(line?.[0])
+      expect(line).toContain(`// ${number - 1} `)
+      expect(body.questions[0]?.instructions).toContain(`lines ${number}-${number}`)
+
+      return answerAll(body)
+    })))
+  ))
+
+it("counts failed, unanswered and unsent chunks of one file as one incomplete file", () =>
+  Effect.runPromise(
+    Effect.gen(function*() {
+      const file = largeTest(12)
+      const audit = yield* reviewAll([file], true)
+      expect(audit).toMatchObject({ eligible: 1, sent: 10, batches: 1, incomplete: 1, unpriced: 1, deferred: 2 })
+      expect(audit.failedPaths).toEqual([`${file.path} (lines 2-2, part 1)`])
+      expect(audit.unsentPaths).toHaveLength(2)
+      expect(cacheEntries([file], audit.reports)).toHaveLength(8)
+    }).pipe(Effect.provide(provider([], false, 10000, (body) => {
+      if (body.input.includes("\n2| ")) return undefined
+
+      if (body.input.includes("\n3| ")) return []
+
+      return answerAll(body)
+    })))
+  ))
+
+it("resumes at the first unsent range after the sixty-request cap", () =>
+  Effect.runPromise(
+    Effect.gen(function*() {
+      const file = largeTest(61)
+      const initial = yield* reviewAll([file], true)
+      expect(initial).toMatchObject({ batches: 6, eligible: 1, sent: 60, deferred: 1, incomplete: 1 })
+      const saved = cacheEntries([file], initial.reports)
+      const resumed = yield* reviewAll([file], true, saved)
+      expect(resumed).toMatchObject({ batches: 1, eligible: 1, sent: 1, cached: 60, deferred: 0, incomplete: 0 })
+      expect(resumed.reports.at(-1)?.chunk?.first).toBe(61)
+    }).pipe(Effect.provide(provider([], false, 10000, answerAll)))
   ))
 
 it("batches the file once and includes exact cutoff hits with the correct severity", () => {
@@ -766,7 +867,7 @@ it("excludes nested bodies from the outer function's inline anchors", () => {
   ])
 })
 
-it("defers oversized inputs without losing eligible files", () =>
+it("defers a single overlong line without losing other eligible files", () =>
   Effect.runPromise(
     reviewAll([{ ...input, path: "large.ts", text: "a".repeat(64001) }, input], true).pipe(
       Effect.map((audit) => {

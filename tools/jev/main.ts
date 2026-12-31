@@ -10,7 +10,6 @@ import {
   cacheEntries,
   eligible,
   openAi,
-  oversized,
   preview,
   questions,
   type Review,
@@ -166,7 +165,7 @@ const planReview = Effect.fn("Jev.planReview")(function*(
 
   const batch = questions(path, text, lines, rule)
 
-  return { path, text, blob, questions: batch }
+  return { path, text, blob, lines, questions: batch }
 })
 
 const scores = Schema.fromJsonString(Cache)
@@ -225,6 +224,9 @@ const send = Effect.fn("Jev.send")(function*(
     yield* Console.log(output)
   } else {
     const lines = Arr.flatMap(audit.reports, (report) => [
+      ...(report.chunk
+        ? [`${report.path} lines ${report.chunk.first}-${report.chunk.last} part ${report.chunk.part}`]
+        : []),
       ...Arr.map(
         report.findings,
         (item) => `${report.path}:${item.scope} ${item.severity} ${item.rule} (${item.probability}) ${item.message}`
@@ -238,10 +240,15 @@ const send = Effect.fn("Jev.send")(function*(
       } input tokens · ${report.usage ? "$" + report.usage.usd.toFixed(6) : "cost unknown"}`
     ])
 
-    yield* Console.log(Arr.join([...lines, ...audit.failures], "\n"))
+    yield* Console.log(Arr.join([
+      ...lines,
+      ...audit.failures,
+      ...Arr.map(audit.oversizedPaths, (path) => `${path}: deferred (overlong line)`),
+      ...Arr.map(audit.unsentPaths, (path) => `${path}: deferred (request budget)`)
+    ], "\n"))
 
     yield* Console.log(
-      `Files: ${files.length} · Incomplete: ${audit.incomplete} · Estimated USD: ${
+      `Files: ${files.length} · Requests: ${audit.sent} · Incomplete: ${audit.incomplete} · Estimated USD: ${
         audit.estimatedUsd.toFixed(6)
       } (${audit.unpriced} unpriced)`
     )
@@ -331,39 +338,39 @@ const runReview = Effect.fn("Jev.runReview")(function*(
     readonly automatic: boolean
   }
 ) {
-  if (!live || !json) {
-    yield* Effect.forEach(
-      files,
-      (item) => {
-        const { path, questions, selection, deferred } = preview(item)
-        const suffix = deferred ? " (deferred, exceeds limits)" : ""
-        const header = `${path}: ${questions} question${questions === 1 ? "" : "s"}${suffix}`
-        const lines = Arr.map(selection, ({ rule, scope }) => `  ${rule} @ ${scope}`)
-
-        return Console.log([header, ...lines].join("\n"))
-      },
-      { discard: true }
-    )
-  }
-
   if (!files.length && !(live && json)) {
-    return yield* Console.log(
-      "No matching JEV questions. Check the rule and file selection."
-    )
+    return yield* Console.log("No matching JEV questions. Check the rule and file selection.")
   }
 
-  const ready = Arr.filter(files, (file) => !oversized(file))
-
-  const total = Arr.reduce(
-    ready,
-    0,
-    (sum, item) => sum + item.questions.length
-  )
-
   if (!live || !json) {
-    yield* Console.log(
-      `OpenAI requests: ${ready.length} · Deferred: ${files.length - ready.length} · Questions: ${total}`
-    )
+    const plans = Arr.map(files, preview)
+    let count = 0
+    let total = 0
+    let deferred = 0
+
+    for (const plan of plans) {
+      if (plan.deferred) {
+        deferred++
+        yield* Console.log(`${plan.path}: deferred (a line exceeds 64,000 characters)`)
+        continue
+      }
+
+      count += plan.requests
+      total += plan.questions
+      const lines = [`${plan.path}: ${plan.questions} questions in ${plan.requests} request(s)`]
+
+      for (const part of plan.chunks ?? [plan]) {
+        if ("first" in part) lines.push(`  Lines ${part.first}-${part.last}, part ${part.part}`)
+
+        for (const { rule, scope } of part.selection) lines.push(`  ${rule} @ ${scope}`)
+      }
+
+      yield* Console.log(Arr.join(lines, "\n"))
+    }
+
+    yield* Console.log(`Planned requests: ${count} · Deferred files: ${deferred} · Questions: ${total}`)
+
+    if (count > 10) yield* Console.log("Up to 60 fresh requests, subject to the batch budget.")
   }
 
   if (!live && !automatic && files.length > 10) {

@@ -22,7 +22,7 @@ on:
         required: true
         type: string
       manifest:
-        description: Exact JSON file list from the reviewed --head --json preview
+        description: Exact JSON file and range list from the reviewed --head --json preview
         required: true
         type: string
       base:
@@ -30,7 +30,7 @@ on:
         required: true
         type: string
       head:
-        description: Full PR head SHA approved for paid review of complete changed files by OpenAI
+        description: Full PR head SHA approved for paid review of selected files and ranges by OpenAI
         required: true
         type: string
 
@@ -337,7 +337,7 @@ jobs:
                 key: "Check the OPENAI_API_KEY secret.",
                 git: "Git could not select the review inputs.",
                 blob: "Expected a regular Git file.",
-                size: "A file exceeded 64,000 characters or 400 questions.",
+                size: "A source line exceeded the request limit.",
                 limit: "More than 10 files selected. Split the PR and preview the new revision.",
                 manifest: "The selection differs from the approved manifest. Preview the PR again."
               }[code]
@@ -352,13 +352,13 @@ jobs:
               const findings = sum(r => r.findings.length)
               const answered = sum(r => r.scores.length - r.unanswered.length)
               const complete = eligible - incomplete
-              const sent = eligible - cached - deferred
+              const { sent, chunkedPaths } = report
               title = `${complete}/${eligible} files complete · ${findings} findings · ${cached} cached`
               if (incomplete) title = "Incomplete — " + title
               else if (!findings) conclusion = "success"
               lines.push(
                 `**${incomplete ? "Review incomplete" : "Review complete"}** · Files complete: ${complete}/${eligible} · Findings: ${findings}`,
-                `\nNew requests: ${sent} · Cached: ${cached} · Batches: ${batches} · Deferred: ${deferred}`,
+                `\nNew requests: ${sent} · Cached: ${cached} · Batches: ${batches} · Deferred requests: ${deferred}`,
                 `\nQuestions answered: ${answered}`,
                 `\n${incomplete} incomplete files · ${failures.length} failed requests · ${sum(r => r.unanswered.length)} unanswered questions`,
                 `\nReported tokens: ${sum(r => r.inputTokens ?? 0)} input · ${sum(r => r.outputTokens ?? 0)} output`,
@@ -373,26 +373,31 @@ jobs:
                 const rest = paths.length > shown.length ? ` (+${paths.length - shown.length} more)` : ""
                 lines.push(`${label}: ${shown.join(", ")}${rest}`, "")
               }
-              listPaths("Deferred by size", report.oversizedPaths)
+              listPaths("Planned in parts (each request sees its own excerpt)", chunkedPaths)
+              listPaths("Deferred by line length", report.oversizedPaths)
               listPaths("Deferred by budget or batch limit", report.unsentPaths)
               listPaths("Failed requests", report.failedPaths)
-              listPaths("Partially answered files", reports.filter(r => r.unanswered.length).map(r => r.path))
+              const range = r => r.chunk ? ` (lines ${r.chunk.first}-${r.chunk.last}, part ${r.chunk.part})` : ""
+              listPaths("Partially answered files", reports.filter(r => r.unanswered.length).map(r => r.path + range(r)))
               let shown = 0
               for (const report of reports) {
                 const path = encodeURI(report.path).replace(/@/g, "%40").slice(0, 400)
                 for (const item of report.findings) {
                   if (shown < 40) {
-                    lines.push(`- \`${path}:${item.scope}\` · \`${item.rule}\` (${item.probability}) — ${item.message}`)
+                    lines.push(`- \`${path}:${item.scope}${range(report)}\` · \`${item.rule}\` (${item.probability}) — ${item.message}`)
                     shown++
                   }
                   if (Number.isSafeInteger(item.line) && item.line > 0) {
-                    const anchor = item.scope === "file" ? "File-wide observation, anchored to the first edit" : `Scope \`${item.scope}\``
-                    const marker = `<!-- jev-inline ${item.rule} ${item.scope} -->`
+                    const anchor = item.scope === "file"
+                      ? report.chunk ? "Excerpt observation" : "File-wide observation, anchored to the first edit"
+                      : `Scope \`${item.scope}\``
+                    const marker = `<!-- jev-inline ${item.rule} ${item.scope}${range(report)} -->`
                     inline.push({
                       nested: report.nested?.[item.scope] ?? [],
                       path: report.path, first: item.line, side: "RIGHT", marker,
-                      last: item.scope === "file" ? Infinity : Number(/-(\d+):\d+$/.exec(item.scope)?.[1]),
-                      body: `${marker}\n**JEV advisory** · \`${item.rule}\` (${item.probability})\n\n${item.message}\n\n${anchor}.`
+                      last: Math.min(report.chunk?.last ?? Infinity,
+                        item.scope === "file" ? Infinity : Number(/-(\d+):\d+$/.exec(item.scope)?.[1])),
+                      body: `${marker}\n**JEV advisory** · \`${item.rule}\` (${item.probability})\n\n${item.message}\n\n${anchor}${range(report)}.`
                     })
                   }
                 }
