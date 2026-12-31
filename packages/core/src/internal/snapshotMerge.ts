@@ -164,6 +164,8 @@ const isTimestampsOnly = (change: Change) =>
 
 const hasKindChange = (change: Change) => Delta.Change.guards.Updated(change) && change.differences.includes("kind")
 
+const removesOrReplaces = (change: Change) => Delta.Change.guards.Removed(change) || hasKindChange(change)
+
 const bisect = (sorted: ReadonlyArray<string>, key: string) => {
   let low = 0
   let high = sorted.length
@@ -490,7 +492,7 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
     const kept = names.filter((name) => {
       const change = input.changes.get(name)
 
-      return change !== undefined && !Delta.Change.guards.Removed(change) && !hasKindChange(change)
+      return change !== undefined && !removesOrReplaces(change)
     })
 
     // A side that touched this node lists every name of it, so names it left alone still hold the base node.
@@ -864,7 +866,7 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
     const before = base.nodeAt(pathKey)
 
     const oneSide = (side: Side, change: Change) => {
-      if (before?.kind === "directory" && (Delta.Change.guards.Removed(change) || hasKindChange(change))) {
+      if (before?.kind === "directory" && removesOrReplaces(change)) {
         eliminate(side, pathKey, change)
 
         return
@@ -893,7 +895,7 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
       const real = oReal ? o : t
       const side: Side = oReal ? "ours" : "theirs"
 
-      if (Delta.Change.guards.Removed(real) || hasKindChange(real)) {
+      if (removesOrReplaces(real)) {
         oneSide(side, real)
         continue
       }
