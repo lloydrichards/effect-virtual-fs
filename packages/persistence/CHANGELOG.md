@@ -1,5 +1,15 @@
 # @effect-vfs/persistence
 
+## 0.13.1
+
+### Patch Changes
+
+- [#508](https://github.com/lloydrichards/effect-virtual-fs/pull/508) [`f480560`](https://github.com/lloydrichards/effect-virtual-fs/commit/f48056097cc494c409e80bdf1415fa72c8e41052) Thanks [@lloydrichards](https://github.com/lloydrichards)! - Preserve validation errors as `cause` for invalid search queries and tree transfer options, and as a `Redacted` cause for invalid checkpoint limits.
+
+- [#490](https://github.com/lloydrichards/effect-virtual-fs/pull/490) [`5f7d383`](https://github.com/lloydrichards/effect-virtual-fs/commit/5f7d3839a6e2c8e7056fd4bf9bdcc83d78ba6715) Thanks [@lloydrichards](https://github.com/lloydrichards)! - Update the S3 client used by the R2 transport from `@aws-sdk/client-s3` 3.1164.0 to 3.1197.0.
+- Updated dependencies [[`f480560`](https://github.com/lloydrichards/effect-virtual-fs/commit/f48056097cc494c409e80bdf1415fa72c8e41052)]:
+  - @effect-vfs/core@0.13.1
+
 ## 0.13.0
 
 ### Minor Changes
