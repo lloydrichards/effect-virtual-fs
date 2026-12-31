@@ -29,9 +29,6 @@ const SIDES: ReadonlyArray<Side> = ["ours", "theirs"]
 /** @internal */
 export const OVERLAY_OPERATION = "mergeOverlayCaptures"
 
-const lookupNode = (value: VolumeState, path: Uint8Array): Node | undefined =>
-  Delta.lookup((ino) => getNode(value, ino), Delta.valueEntries, path)?.node
-
 /** @internal */
 export interface RenameGroup {
   readonly source: Uint8Array
@@ -176,7 +173,7 @@ export const collectGroups = Effect.fnUntraced(function*(
 
       const added = nameOf(state, addedLink)
 
-      if (lookupNode(original, added) !== undefined || lookupNode(state, removed) !== undefined) {
+      if (Delta.lookupNode(original, added) !== undefined || Delta.lookupNode(state, removed) !== undefined) {
         return yield* unsupportedMove("renameOverlap", removed)
       }
 
@@ -231,9 +228,9 @@ export const localNodes = (
   side: Side
 ): Result.Result<LocalNodes, VfsError> => {
   const destination = group[side]
-  const atSource = lookupNode(capture.state, group.source)
-  const base = lookupNode(capture.original, group.source)
-  const node = destination === undefined ? atSource : lookupNode(capture.state, destination)
+  const atSource = Delta.lookupNode(capture.state, group.source)
+  const base = Delta.lookupNode(capture.original, group.source)
+  const node = destination === undefined ? atSource : Delta.lookupNode(capture.state, destination)
 
   if (
     base === undefined || !retainsParents(capture.original, capture.state, group.source) ||
@@ -251,7 +248,7 @@ export const localNodes = (
     }
 
     if (destination !== undefined && sameBytes(destination, path)) continue
-    const atPath = lookupNode(capture.state, path)
+    const atPath = Delta.lookupNode(capture.state, path)
 
     if (atPath === undefined) continue
 
