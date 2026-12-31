@@ -4,7 +4,7 @@ import { HttpClient, HttpClientResponse } from "effect/http"
 import { fail } from "node:assert"
 import { accuracy, benchmark, benchmarkIds, calibration } from "./Calibration.ts"
 import { requests } from "./Chunks.ts"
-import { cacheEntries, eligible, openAi, preview, questions, review, reviewAll } from "./Review.ts"
+import { approvalId, cacheEntries, eligible, openAi, preview, questions, review, reviewAll } from "./Review.ts"
 import { fowler, source as sourceRules, tests } from "./Rules.ts"
 
 const path = "packages/core/src/Example.ts"
@@ -266,6 +266,18 @@ it("splits questions without repeating them and binds each part to its preview",
     }).pipe(Effect.provide(provider([], false, 10000, answerAll)))
   ))
 
+it("binds a compact approval ID to every question and range in a large preview", () => {
+  const text = Array.from({ length: 320 }, (_, i) => `function operation${i}() { return ${i} }`).join("\n")
+  const plan = preview({ path, text, blob: "example", questions: questions(path, text, "all") })
+  const manifest = JSON.stringify([plan])
+  const id = approvalId(manifest)
+
+  expect(manifest.length).toBeGreaterThan(65535)
+  expect(id).toMatch(/^sha256:[0-9a-f]{64}$/u)
+  expect(approvalId(manifest.replace("\"part\":2", "\"part\":3"))).not.toBe(id)
+  expect(approvalId(manifest.replace("mysterious-name", "comments"))).not.toBe(id)
+})
+
 it("keeps complete statements together and asks only about functions visible in each excerpt", () => {
   const text = [
     `const first = "${"a".repeat(35000)}"`,
@@ -287,12 +299,13 @@ it("keeps complete statements together and asks only about functions visible in 
 it("keeps a spanning function in every relevant section even with a function-only filter", () => {
   const text = ["function longName() {", ...Array.from({ length: 4 }, () => "// " + "x".repeat(34000)), "}"].join("\n")
   const rule = Option.some("anti-slop-martinfowler-jev/mysterious-name")
-  const selected = questions(path, text, new Set([4]), rule)
-  const parts = requests({ path, text, questions: selected })
+  const lines = new Set([2, 4])
+  const selected = questions(path, text, lines, rule)
+  const parts = requests({ path, text, lines, questions: selected })
   expect(parts.length).toBeGreaterThan(1)
   expect(parts.map((r) => r.text).join("")).toBe(text)
   expect(parts.every((r) => r.text.length <= 64000 && r.questions[0]?.scope === "1:1-6:1")).toBe(true)
-  expect(parts.flatMap((r) => r.questions.map((q) => q.line)).filter(Boolean)).toEqual([4])
+  expect(parts.flatMap((r) => r.questions.map((q) => q.line)).filter(Boolean)).toEqual([2, 4])
 })
 
 it("numbers CRLF excerpts globally and caches only matching ranges without misplacing findings", () =>

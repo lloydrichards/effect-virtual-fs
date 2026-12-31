@@ -18,7 +18,7 @@ import { Decision, DecisionModel } from "effect/ai"
 import { CliError } from "effect/cli"
 import ts from "typescript-js"
 import type { ChangedLines } from "../oxlint/anti-slop/modes/changed.ts"
-import { type Chunk, oversized, type Request, requests } from "./Chunks.ts"
+import { type Chunk, firstChange, oversized, type Request, requests } from "./Chunks.ts"
 import { fowler, type Rule, source, tests } from "./Rules.ts"
 import { metered } from "./Usage.ts"
 
@@ -143,17 +143,6 @@ function hasOwnComment(node: ts.Node, file: ts.SourceFile) {
   }
 
   return Arr.some(node.getChildren(file), visit)
-}
-
-// GitHub accepts RIGHT-side comments only on lines present in the PR diff.
-function firstChange(lines: ChangedLines, first = 1, last = Infinity) {
-  if (lines === "all") return first
-
-  for (const line of lines) {
-    if (Num.between(line, { minimum: first, maximum: last })) return line
-  }
-
-  return undefined
 }
 
 // Nested callbacks may have no questions of their own. Their body lines still
@@ -328,6 +317,8 @@ export function preview(file: Review) {
     ...(deferred ? { deferred: "size" } : {})
   }
 }
+
+export const approvalId = (manifest: string) => "sha256:" + Bun.SHA256.hash(manifest, "hex")
 
 function instructions({ rule, scope, kind }: Question, chunk?: Chunk) {
   let target = chunk ? "only this excerpt" : "the file"

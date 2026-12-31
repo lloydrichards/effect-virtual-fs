@@ -22,7 +22,7 @@ on:
         required: true
         type: string
       manifest:
-        description: Exact JSON file and range list from the reviewed --head --json preview
+        description: Exact JSON or sha256 approval ID from the reviewed --head --json preview
         required: true
         type: string
       base:

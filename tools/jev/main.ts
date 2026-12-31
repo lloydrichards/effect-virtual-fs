@@ -6,6 +6,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { type ChangedLines, parseDiff } from "../oxlint/anti-slop/modes/changed.ts"
 import { accuracy, benchmark, benchmarkIds, calibration, type Labeled } from "./Calibration.ts"
 import {
+  approvalId,
   Cache,
   cacheEntries,
   eligible,
@@ -429,7 +430,7 @@ const command = Command.make(
     ),
     approved: Flag.String("approved").pipe(
       Flag.withDescription(
-        "Exact JSON preview for --head with --send. Automatic runs also accept @file."
+        "Exact JSON preview or its sha256: ID for --head with --send. Automatic runs also accept @file."
       ),
       Flag.optional
     ),
@@ -548,13 +549,17 @@ const command = Command.make(
           yield* Console.warn(overLimit(true))
         }
 
+        if (!automatic) yield* Console.error(`Approval ID for this preview: ${approvalId(manifest)}`)
+
         return yield* Console.log(manifest)
       }
 
-      if ((yield* readApproval(approved, automatic)) !== manifest) {
+      const approval = yield* readApproval(approved, automatic)
+
+      if (approval !== manifest && approval !== approvalId(manifest)) {
         return yield* new ReviewFailure({
           code: "manifest",
-          message: "Use --approved with the exact --head --json preview. Review the selection again."
+          message: "Use --approved with the exact --head --json preview or its approval ID. Review the selection again."
         })
       }
     }
