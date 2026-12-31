@@ -21,8 +21,6 @@ import { Errors, Paths, State } from "./model.js"
 import * as Tree from "./tree.js"
 import { assemble, storedMetadata } from "./volumeState.js"
 
-const fsFailure = Errors.fsFailure
-
 const { DOT_DOT_HEX, DOT_HEX, joinPath, MAX_SYMLINK_TRAVERSALS, nameBytes, ownedPath, preparePath } = Paths
 
 type PreparedPath = Paths.PreparedPath
@@ -105,8 +103,6 @@ export const decodeSnapshotSink = (budget: Budget): Sink.Sink<Snapshot, Uint8Arr
   })
 }
 
-const OPERATION = "snapshotEntries"
-
 const encoder = new TextEncoder()
 
 // Privileged immutable lookup follows intermediate links and honors trailing slashes.
@@ -116,7 +112,7 @@ export const resolve = (
   input: PathInput,
   options: { readonly operation: string; readonly followFinalSymlink: boolean }
 ): Result.Result<Node, FsFailure> => {
-  const fail = (code: FsFailure["code"]) => Result.fail(fsFailure(code, options.operation, { path: input }))
+  const fail = (code: FsFailure["code"]) => Result.fail(Errors.fsFailure(code, options.operation, { path: input }))
   const prepared = preparePath(input, options.operation, undefined)
 
   if (Result.isFailure(prepared)) return Result.fail(prepared.failure)
@@ -180,8 +176,6 @@ const childPath = (parent: WalkPath, name: Uint8Array): WalkPath => {
   return joinPath(Predicate.isString(parent) ? encoder.encode(parent) : parent, name)
 }
 
-const pathInput = (path: WalkPath): PathInput => (Predicate.isString(path) ? path : makeBytePath(path))
-
 // Emit the first hard-link path as content and later paths as links; copy file bytes only on pull.
 function* walk(value: VolumeState, node: Node): Generator<FixtureEntry> {
   const pending: Array<readonly [Node, WalkPath]> = [[node, "/"]]
@@ -189,7 +183,7 @@ function* walk(value: VolumeState, node: Node): Generator<FixtureEntry> {
 
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const [current, walked] = next
-    const path = pathInput(walked)
+    const path = Predicate.isString(walked) ? walked : makeBytePath(walked)
     const metadata = storedMetadata(current.metadata)
 
     if (current.kind === "directory") {
@@ -227,7 +221,10 @@ export const snapshotEntries = (
 ): Stream.Stream<FixtureEntry, FsFailure | ImageFailure> =>
   Stream.unwrap(Effect.gen(function*() {
     const value = yield* valueOf(snapshot)
-    const node = yield* Effect.fromResult(resolve(value, root, { operation: OPERATION, followFinalSymlink: false }))
+
+    const node = yield* Effect.fromResult(
+      resolve(value, root, { operation: "snapshotEntries", followFinalSymlink: false })
+    )
 
     // Bound each pulled chunk to one file's copied bytes.
     return Stream.fromIterable({ [Symbol.iterator]: () => walk(value, node) }, { chunkSize: 1 })

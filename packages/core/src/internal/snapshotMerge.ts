@@ -14,8 +14,7 @@ import {
   MergeSideChange,
   MergeTake,
   type SnapshotDelta,
-  type SnapshotDifference,
-  type SnapshotNodeKind
+  type SnapshotDifference
 } from "../SnapshotDelta.js"
 import type { DeltaBudget } from "./budget.js"
 import { getBytes, make as makeBytePath } from "./bytePath.js"
@@ -39,11 +38,10 @@ import * as Delta from "./snapshotDelta.js"
 import * as SnapshotDeltaModel from "./snapshotDeltaModel.js"
 import { UNCHECKED } from "./tree.js"
 import type { MergeCapture } from "./virtualFileSystem.js"
-import { storedMetadata } from "./volumeState.js"
 
 const argumentFailure = Errors.argumentFailure
 
-const { getNode, payloadOf } = State
+const { payloadOf } = State
 
 type Ino = State.Ino
 
@@ -80,19 +78,7 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] }
 
 const isTimeField = (field: SnapshotDifference): field is TimeField => Delta.timestampFields.has(field)
 
-// A node as a side leaves it, without the names that reach it.
-interface Resolved {
-  readonly kind: SnapshotNodeKind
-  readonly metadata: StoredMetadata
-  // Undefined for directories.
-  readonly payload: Uint8Array | undefined
-}
-
-const resolve = (node: Node): Resolved => ({
-  kind: node.kind,
-  metadata: storedMetadata(node.metadata),
-  payload: payloadOf(node)
-})
+type Resolved = Delta.Resolved
 
 const sameMetadata = (left: Resolved, right: Resolved) =>
   METADATA_FIELDS.every((field) => left.metadata[field] === right.metadata[field])
@@ -203,9 +189,6 @@ const beneath = (sorted: ReadonlyArray<string>, root: string): ReadonlyArray<str
 const isBeneath = (pathKey: string, root: string) =>
   root === ROOT_KEY ? pathKey !== ROOT_KEY : pathKey.startsWith(root + SLASH_HEX)
 
-const lookupNode = (value: VolumeState, path: Uint8Array): Node | undefined =>
-  Delta.lookup((ino) => getNode(value, ino), Delta.valueEntries, path)?.node
-
 const indexSide = (side: Side, document: Delta.Document, state: VolumeState, base: VolumeState): Input => {
   const changes = new Map<string, Change>()
   const paths = new Map<string, Uint8Array>()
@@ -217,8 +200,8 @@ const indexSide = (side: Side, document: Delta.Document, state: VolumeState, bas
     const pathKey = Delta.key(path)
     changes.set(pathKey, change)
     paths.set(pathKey, path)
-    const before = lookupNode(base, path)
-    const after = Delta.Change.guards.Removed(change) ? undefined : lookupNode(state, path)
+    const before = Delta.lookupNode(base, path)
+    const after = Delta.Change.guards.Removed(change) ? undefined : Delta.lookupNode(state, path)
 
     if (before?.kind === "directory" && after?.kind !== "directory") eliminated.push(pathKey)
 
@@ -233,7 +216,7 @@ const indexSide = (side: Side, document: Delta.Document, state: VolumeState, bas
   const classAt = new Map<string, Class>()
 
   for (const [ino, group] of members) {
-    const cls = { ino, names: Arr.sort(group.names, Order.String), node: resolve(group.node) }
+    const cls = { ino, names: Arr.sort(group.names, Order.String), node: Delta.resolve(group.node) }
     classes.push(cls)
 
     for (const name of cls.names) classAt.set(name, cls)
@@ -258,7 +241,7 @@ const indexBase = (
   const nodeAt = (pathKey: string) => {
     if (nodes.has(pathKey)) return nodes.get(pathKey)
     const path = paths.get(pathKey)
-    const node = path === undefined ? undefined : lookupNode(value, path)
+    const node = path === undefined ? undefined : Delta.lookupNode(value, path)
     nodes.set(pathKey, node)
 
     return node
@@ -282,7 +265,7 @@ const indexBase = (
       if (node === undefined || node.kind === "directory" || touched.has(node.ino)) continue
       const group = identity.groups.get(node.ino)
       const names = group === undefined ? [pathKey] : Arr.sort(group.map(Delta.key), Order.String)
-      touched.set(node.ino, { ino: node.ino, names, node: resolve(node) })
+      touched.set(node.ino, { ino: node.ino, names, node: Delta.resolve(node) })
     }
   }
 
@@ -513,11 +496,11 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
     // A side that touched this node lists every name of it, so names it left alone still hold the base node.
     if (Arr.isArrayNonEmpty(untouched)) {
       if (kept.length > 0) return View.Ambiguous()
-      const node = lookupNode(input.state, base.pathOf(untouched[0]))
+      const node = Delta.lookupNode(input.state, base.pathOf(untouched[0]))
 
       if (node === undefined) throw new Error("Missing unchanged node in a verified merge input")
 
-      return View.Kept({ class: { ino: node.ino, names: untouched, node: resolve(node) } })
+      return View.Kept({ class: { ino: node.ino, names: untouched, node: Delta.resolve(node) } })
     }
 
     if (kept.length === 0) return View.Removed()
@@ -857,21 +840,21 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
     }
 
     if (holdsNode(pathKey)) return
-    const after = lookupNode(inputs[side].state, base.pathOf(pathKey))
+    const after = Delta.lookupNode(inputs[side].state, base.pathOf(pathKey))
     decisions.set(
       pathKey,
       after === undefined
         ? Decision.Removed()
-        : Decision.Node({ lineage: sideLineage(side, pathKey), node: resolve(after) })
+        : Decision.Node({ lineage: sideLineage(side, pathKey), node: Delta.resolve(after) })
     )
   }
 
   const directoryNode = (side: Side, pathKey: string) => {
-    const node = lookupNode(inputs[side].state, base.pathOf(pathKey))
+    const node = Delta.lookupNode(inputs[side].state, base.pathOf(pathKey))
 
     if (node === undefined) throw new Error("Missing node for a verified directory change")
 
-    return resolve(node)
+    return Delta.resolve(node)
   }
 
   for (const pathKey of union) {
@@ -945,7 +928,7 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
       continue
     }
 
-    const { clashes, node } = combine(resolve(before), nO, nT)
+    const { clashes, node } = combine(Delta.resolve(before), nO, nT)
 
     if (clashes.length > 0) {
       open([pathKey], [{ pathKey, reason: "BothChanged" }])
@@ -1103,7 +1086,6 @@ interface Settled {
   readonly conflicts: ReadonlyArray<MergeConflict>
 }
 
-// Apply resolutions: a scope taken from one side holds exactly what that side left at each of its paths.
 const settle = Effect.fnUntraced(function*(
   base: Base,
   classified: Classified,
@@ -1139,11 +1121,10 @@ const settle = Effect.fnUntraced(function*(
   const conflicts: Array<MergeConflict> = []
 
   for (const scope of classified.scopes) {
-    // A scope takes one side as a whole: every reported path resolved the same way, or none of them.
-    const chosen = new Set(scope.records.map((record) => takes.get(record.pathKey)))
+    const scopeChoices = new Set(scope.records.map((record) => takes.get(record.pathKey)))
 
-    if (chosen.size > 1) return yield* argumentFailure(OPERATION, "resolutions")
-    const [pathTake] = chosen
+    if (scopeChoices.size > 1) return yield* argumentFailure(OPERATION, "resolutions")
+    const [pathTake] = scopeChoices
 
     const details = pathTake === undefined ?
       scope.records.map((record) => ({
@@ -1182,10 +1163,10 @@ const settle = Effect.fnUntraced(function*(
         continue
       }
 
-      const node = lookupNode(input.state, base.pathOf(pathKey))
+      const node = Delta.lookupNode(input.state, base.pathOf(pathKey))
 
       if (node === undefined) return yield* imageFailure(OPERATION, "InvalidStructure", { field: "changes" })
-      decisions.set(pathKey, Decision.Node({ lineage: `${take}:dir:${pathKey}`, node: resolve(node) }))
+      decisions.set(pathKey, Decision.Node({ lineage: `${take}:dir:${pathKey}`, node: Delta.resolve(node) }))
     }
   }
 
@@ -1195,23 +1176,6 @@ const settle = Effect.fnUntraced(function*(
   } satisfies Settled
 })
 
-const differencesBetween = (before: Node, after: Resolved, hardLinks: boolean): ReadonlyArray<SnapshotDifference> =>
-  Delta.differenceOrder.filter((field) => {
-    if (field === "kind") return before.kind !== after.kind
-
-    if (field === "content" || field === "target") {
-      return before.kind === after.kind && after.kind !== "directory" &&
-        Delta.payloadDifference(after.kind) === field &&
-        !sameBytes(payloadOf(before), after.payload)
-    }
-
-    if (field === "hardLinks") return hardLinks
-
-    return before.metadata[field] !== after.metadata[field]
-  })
-
-// Lay the decisions out as one change list: removals as they are, and every lineage with its first name in byte order
-// carrying the node and the other names linking to it.
 const emit = (base: Base, decisions: ReadonlyMap<string, Decision>) => {
   const changes: Array<{ readonly path: Uint8Array; readonly change: Change }> = []
   const encode = CanonicalBase64.encode
@@ -1243,37 +1207,13 @@ const emit = (base: Base, decisions: ReadonlyMap<string, Decision>) => {
     const groupKey = sorted.length > 1 ? sorted.join("/") : undefined
     const headPath = encode(pathOf(headKey))
 
-    const deltaNode = (pathKey: string, withPayload: boolean): Delta.DeltaNode => {
-      if (pathKey !== headKey) return Delta.DeltaNode.cases.link.make({ to: headPath }, UNCHECKED)
-
-      if (node.kind === "directory") return Delta.DeltaNode.cases.directory.make({ metadata: node.metadata }, UNCHECKED)
-
-      if (node.payload === undefined) throw new Error("Missing payload on a merged file or symlink")
-
-      if (node.kind === "file") {
-        return Delta.DeltaNode.cases.file.make(
-          withPayload
-            ? {
-              metadata: node.metadata,
-              content: Delta.InlineContent.make({ bytes: encode(node.payload) }, UNCHECKED)
-            }
-            : { metadata: node.metadata },
-          UNCHECKED
-        )
-      }
-
-      return Delta.DeltaNode.cases.symlink.make(
-        withPayload ? { metadata: node.metadata, target: encode(node.payload) } : { metadata: node.metadata },
-        UNCHECKED
-      )
-    }
-
     const emitted: Array<{ readonly path: Uint8Array; readonly change: Change }> = []
     let headEmitted = false
 
     for (const pathKey of sorted) {
       const path = pathOf(pathKey)
       const before = base.nodeAt(pathKey)
+      const link = pathKey === headKey ? {} : { linkTo: headPath }
       const baseGroup = base.side.groupOf.get(pathKey) ?? pathKey
       const hardLinks = (groupKey ?? pathKey) !== baseGroup
 
@@ -1282,17 +1222,16 @@ const emit = (base: Base, decisions: ReadonlyMap<string, Decision>) => {
         emitted.push({
           path,
           change: Delta.Change.cases.Added.make(
-            { path: encode(path), kind: node.kind, node: deltaNode(pathKey, true) },
+            { path: encode(path), kind: node.kind, node: Delta.encodeNode(node, link) },
             UNCHECKED
           )
         })
         continue
       }
 
-      const differences = differencesBetween(before, node, hardLinks)
+      const differences = Delta.differencesOf(before, node, hardLinks)
 
       if (differences.length === 0) continue
-      const withPayload = differences.includes("kind") || differences.includes(Delta.payloadDifference(node.kind))
       headEmitted ||= pathKey === headKey
 
       emitted.push({
@@ -1302,12 +1241,12 @@ const emit = (base: Base, decisions: ReadonlyMap<string, Decision>) => {
           beforeKind: before.kind,
           afterKind: node.kind,
           differences,
-          node: deltaNode(pathKey, withPayload)
+          node: Delta.encodeNode(node, { ...link, differences })
         }, UNCHECKED)
       })
     }
 
-    // Every name of a lineage shares its node and group, so a member with differences implies the head has them too.
+    // A link can only refer to an earlier change in the delta.
     if (emitted.length > 0 && !headEmitted) return Result.fail("a hard-link group was emitted without its head")
 
     changes.push(...emitted)
@@ -1409,7 +1348,7 @@ interface RenameConflict {
 const summarizeRenameSide = (before: Node, local: LocalNodes, path: Uint8Array | undefined) => {
   const meaningful = local.node === undefined
     ? []
-    : differencesBetween(before, resolve(local.node), false).filter((field) => !isTimeField(field))
+    : Delta.differencesOf(before, local.node, false).filter((field) => !isTimeField(field))
 
   return {
     destination: path === undefined ? undefined : makeBytePath(path.slice()),
@@ -1435,15 +1374,15 @@ const chooseRename = (
   if (ours.node === undefined || theirs.node === undefined) {
     const moved = ours.node ?? theirs.node
 
-    return moved === undefined || sameNode(before, resolve(moved)) ? {} : { reason: "ChangedRemoved" }
+    return moved === undefined || sameNode(before, Delta.resolve(moved)) ? {} : { reason: "ChangedRemoved" }
   }
 
-  const combined = combine(before, resolve(ours.node), resolve(theirs.node))
+  const combined = combine(before, Delta.resolve(ours.node), Delta.resolve(theirs.node))
 
   if (combined.clashes.length > 0) return { reason: "BothChanged" }
 
   const addition = ours.addition ?? theirs.addition
-  const node = addition === undefined ? combined.node : combineFresh(combined.node, resolve(addition.node))
+  const node = addition === undefined ? combined.node : combineFresh(combined.node, Delta.resolve(addition.node))
 
   return node === undefined ? { reason: "BothAddedDifferent" } : { node }
 }
@@ -1525,14 +1464,14 @@ export const mergeOverlayCaptures = Effect.fnUntraced(function*(
   for (const [key, group] of groups) {
     const ours = yield* Effect.fromResult(localNodes(captures.ours, group, "ours"))
     const theirs = yield* Effect.fromResult(localNodes(captures.theirs, group, "theirs"))
-    const before = lookupNode(value, group.source)
+    const before = Delta.lookupNode(value, group.source)
     const destination = group.ours ?? group.theirs
 
     if (before === undefined || destination === undefined) {
       return yield* imageFailure(OVERLAY_OPERATION, "InvalidStructure", { field: "renameLineage" })
     }
 
-    const result = chooseRename(resolve(before), group, ours, theirs)
+    const result = chooseRename(Delta.resolve(before), group, ours, theirs)
     const targetKey = Delta.key(destination)
 
     renamePaths.set(key, group.source)
@@ -1601,11 +1540,11 @@ export const mergeOverlayCaptures = Effect.fnUntraced(function*(
     const moved = group[take]
 
     if (local.atSource === undefined) renameDecisions.set(key, Decision.Removed())
-    else place(key, resolve(local.atSource))
+    else place(key, Delta.resolve(local.atSource))
 
-    if (moved !== undefined && local.node !== undefined) place(Delta.key(moved), resolve(local.node))
+    if (moved !== undefined && local.node !== undefined) place(Delta.key(moved), Delta.resolve(local.node))
 
-    if (local.addition !== undefined) place(Delta.key(local.addition.path), resolve(local.addition.node))
+    if (local.addition !== undefined) place(Delta.key(local.addition.path), Delta.resolve(local.addition.node))
   }
 
   const before = Delta.side(value, identity)

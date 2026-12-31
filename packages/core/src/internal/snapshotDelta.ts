@@ -55,8 +55,7 @@ const Path = CanonicalBase64.Encoded
 type Path = typeof Path.Type
 
 // Unchanged payloads come from the base; a new hard link points to the group's first changed path.
-/** @internal */
-export const InlineContent = Schema.TaggedStruct("Inline", { bytes: CanonicalBase64.Encoded })
+const InlineContent = Schema.TaggedStruct("Inline", { bytes: CanonicalBase64.Encoded })
 
 /** @internal */
 export const DeltaNode = Schema.TaggedUnion({
@@ -102,8 +101,7 @@ const VersionProbe = Schema.Struct({
   version: Schema.Unknown
 })
 
-/** @internal */
-export const differenceOrder = SnapshotDifference.literals
+const differenceOrder = SnapshotDifference.literals
 
 /** @internal */
 export const timestampFields = new Set<SnapshotDifference>(["atimeNs", "mtimeNs", "ctimeNs", "birthtimeNs"])
@@ -149,11 +147,13 @@ export const kindOf = (change: Change): SnapshotNodeKind =>
 /** @internal */
 export const payloadDifference = (kind: SnapshotNodeKind) => (kind === "file" ? "content" : "target")
 
+const changesPayload = (kind: SnapshotNodeKind, differences: ReadonlyArray<SnapshotDifference>) =>
+  differences.includes("kind") || differences.includes(payloadDifference(kind))
+
 /** @internal */
 export const carriesPayload = (change: Change) =>
   Change.guards.Added(change) ||
-  (Change.guards.Updated(change) &&
-    (change.differences.includes("kind") || change.differences.includes(payloadDifference(change.afterKind))))
+  (Change.guards.Updated(change) && changesPayload(change.afterKind, change.differences))
 
 /** @internal */
 export const carriedPayload = (node: DeltaNode): Path | undefined =>
@@ -388,13 +388,31 @@ export const side = (value: VolumeState, identity: Merkle.Identity): Side => {
 const groupAt = (side: Side, pathKey: string) => side.groupOf.get(pathKey) ?? pathKey
 
 /** @internal */
-export const differencesOf = (before: Node, after: Node, hardLinks: boolean): ReadonlyArray<SnapshotDifference> =>
+export interface Resolved {
+  readonly kind: SnapshotNodeKind
+  readonly metadata: StoredMetadata
+  readonly payload: Uint8Array | undefined
+}
+
+/** @internal */
+export const resolve = (node: Node): Resolved => ({
+  kind: node.kind,
+  metadata: storedMetadata(node.metadata),
+  payload: payloadOf(node)
+})
+
+/** @internal */
+export const differencesOf = (
+  before: Node,
+  after: Node | Resolved,
+  hardLinks: boolean
+): ReadonlyArray<SnapshotDifference> =>
   differenceOrder.filter((field) => {
     if (field === "kind") return before.kind !== after.kind
 
     if (field === "content" || field === "target") {
       return before.kind === after.kind && after.kind !== "directory" && payloadDifference(after.kind) === field &&
-        !sameBytes(payloadOf(before), payloadOf(after))
+        !sameBytes(payloadOf(before), "payload" in after ? after.payload : payloadOf(after))
     }
 
     if (field === "hardLinks") return hardLinks
@@ -402,29 +420,33 @@ export const differencesOf = (before: Node, after: Node, hardLinks: boolean): Re
     return before.metadata[field] !== after.metadata[field]
   })
 
-const deltaNode = (target: Side, path: Uint8Array, node: Node, withPayload: boolean): DeltaNode => {
-  const first = target.firstOf.get(node.ino)
+/** @internal */
+export const encodeNode = (
+  node: Node | Resolved,
+  { linkTo, differences }: { readonly linkTo?: Path; readonly differences?: ReadonlyArray<SnapshotDifference> }
+): DeltaNode => {
+  if (linkTo !== undefined) return DeltaNode.cases.link.make({ to: linkTo }, UNCHECKED)
 
-  if (node.kind !== "directory" && first !== undefined && !sameBytes(first, path)) {
-    return DeltaNode.cases.link.make({ to: CanonicalBase64.encode(first) }, UNCHECKED)
-  }
+  const { metadata, payload } = "payload" in node ? node : resolve(node)
 
-  const metadata = storedMetadata(node.metadata)
+  if (node.kind !== "directory" && payload === undefined) throw new Error("Missing payload on a file or symlink")
 
-  return Match.value(node).pipe(
-    Match.discriminator("kind")("directory", () => DeltaNode.cases.directory.make({ metadata }, UNCHECKED)),
-    Match.discriminator("kind")("file", (file) =>
+  const bytes = payload !== undefined &&
+      (differences === undefined || changesPayload(node.kind, differences))
+    ? CanonicalBase64.encode(payload)
+    : undefined
+
+  return Match.value(node.kind).pipe(
+    Match.when("directory", () => DeltaNode.cases.directory.make({ metadata }, UNCHECKED)),
+    Match.when("file", () =>
       DeltaNode.cases.file.make(
-        withPayload
-          ? { metadata, content: InlineContent.make({ bytes: CanonicalBase64.encode(file.data) }, UNCHECKED) }
-          : { metadata },
+        bytes === undefined ? { metadata } : { metadata, content: InlineContent.make({ bytes }, UNCHECKED) },
         UNCHECKED
       )),
-    Match.discriminator("kind")("symlink", (symlink) =>
-      DeltaNode.cases.symlink.make(
-        withPayload ? { metadata, target: CanonicalBase64.encode(symlink.target) } : { metadata },
-        UNCHECKED
-      )),
+    Match.when(
+      "symlink",
+      () => DeltaNode.cases.symlink.make(bytes === undefined ? { metadata } : { metadata, target: bytes }, UNCHECKED)
+    ),
     Match.exhaustive
   )
 }
@@ -435,14 +457,12 @@ interface Found {
   readonly node: Node
 }
 
-/** @internal */
-export type DirectoryNode = Node & { readonly kind: "directory" }
+type DirectoryNode = Node & { readonly kind: "directory" }
 
-/** @internal */
-export const lookup = (
+const lookup = (
   get: (ino: Ino) => Node | undefined,
-  entriesOf: (directory: DirectoryNode) => ReadonlyMap<string, Ino>,
-  path: Uint8Array
+  path: Uint8Array,
+  entriesOf: (directory: DirectoryNode) => ReadonlyMap<string, Ino> = (directory) => directory.entries
 ): Found | undefined => {
   let parent = ROOT_INO
   let node = get(ROOT_INO)
@@ -462,7 +482,8 @@ export const lookup = (
 }
 
 /** @internal */
-export const valueEntries = (directory: DirectoryNode) => directory.entries
+export const lookupNode = (value: VolumeState, path: Uint8Array): Node | undefined =>
+  lookup((ino) => getNode(value, ino), path)?.node
 
 // Equal digests skip a subtree; hard-link groups still need a separate path comparison.
 const compare = (base: Side, target: Side): Result.Result<ReadonlyArray<Change>, ImageFailure> => {
@@ -489,6 +510,16 @@ const compare = (base: Side, target: Side): Result.Result<ReadonlyArray<Change>,
     }
   }
 
+  const deltaNode = (path: Uint8Array, node: Node, differences?: ReadonlyArray<SnapshotDifference>) => {
+    const first = target.firstOf.get(node.ino)
+
+    if (node.kind !== "directory" && first !== undefined && !sameBytes(first, path)) {
+      return encodeNode(node, { linkTo: encode(first) })
+    }
+
+    return encodeNode(node, differences === undefined ? {} : { differences })
+  }
+
   const updated = (path: Uint8Array, before: Node, after: Node, differences: ReadonlyArray<SnapshotDifference>) =>
     changes.push({
       path,
@@ -497,12 +528,7 @@ const compare = (base: Side, target: Side): Result.Result<ReadonlyArray<Change>,
         beforeKind: before.kind,
         afterKind: after.kind,
         differences,
-        node: deltaNode(
-          target,
-          path,
-          after,
-          differences.includes("kind") || differences.includes(payloadDifference(after.kind))
-        )
+        node: deltaNode(path, after, differences)
       }, UNCHECKED)
     })
 
@@ -521,7 +547,7 @@ const compare = (base: Side, target: Side): Result.Result<ReadonlyArray<Change>,
       changes.push({
         path,
         change: Change.cases.Added.make(
-          { path: encode(path), kind: after.kind, node: deltaNode(target, path, after, true) },
+          { path: encode(path), kind: after.kind, node: deltaNode(path, after) },
           UNCHECKED
         )
       })
@@ -551,8 +577,8 @@ const compare = (base: Side, target: Side): Result.Result<ReadonlyArray<Change>,
         listed.add(pathKey)
 
         if (groupAt(base, pathKey) === groupAt(target, pathKey)) continue
-        const before = lookup((ino) => getNode(base.value, ino), valueEntries, path)?.node
-        const after = lookup((ino) => getNode(target.value, ino), valueEntries, path)?.node
+        const before = lookupNode(base.value, path)
+        const after = lookupNode(target.value, path)
 
         if (before === undefined || after === undefined) {
           return Result.fail(imageFailure(OPERATION, "InvalidStructure", { field: "hardLinks" }))
@@ -654,7 +680,7 @@ export const fold = (
 
   for (const { change, index, path, pathKey } of placed) {
     if (Change.guards.Added(change)) continue
-    const found = lookup((ino) => getNode(base, ino), valueEntries, path)
+    const found = lookup((ino) => getNode(base, ino), path)
 
     if (found?.node.kind !== (Change.guards.Updated(change) ? change.beforeKind : change.kind)) return fail(index)
     before.set(pathKey, found)
@@ -737,7 +763,7 @@ export const fold = (
 
     if (name === undefined) return fail(index)
     const parentPath = path.subarray(0, Math.max(1, path.length - name.length / 2 - 1))
-    const parent = lookup(get, entriesOf, parentPath)?.node
+    const parent = lookup(get, parentPath, entriesOf)?.node
 
     if (parent?.kind !== "directory") {
       return Result.fail(imageFailure(OPERATION, "InvalidStructure", { field: "parent" }))
