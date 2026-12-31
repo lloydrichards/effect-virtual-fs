@@ -781,10 +781,6 @@ const assertOptions = (options: Nfs4Options): void => {
   }
 }
 
-const byteLength = (length: number): ByteSize.ByteSize => ByteSize.bytes(length)
-
-const addBytes = (left: ByteSize.ByteSize, right: ByteSize.ByteSize): ByteSize.ByteSize => ByteSize.sum(left, right)
-
 const subtractBytes = (left: ByteSize.ByteSize, right: ByteSize.ByteSize): ByteSize.ByteSize =>
   ByteSize.bytes(left - right)
 
@@ -1652,7 +1648,7 @@ const decodeOperation = Effect.fnUntraced(function*(code: number, reader: Decode
 })
 
 const parseCompound = Effect.fnUntraced(function*(bytes: Uint8Array, limits: Nfs4Limits) {
-  if (byteLength(bytes.length) > limits.maxCompoundBytes) {
+  if (ByteSize.bytes(bytes.length) > limits.maxCompoundBytes) {
     return yield* new XdrDecodeError({
       reason: "length-limit",
       offset: 0,
@@ -2536,8 +2532,8 @@ export const makeNfs4Handler = (
 
         if (back === undefined || security === undefined) return false
 
-        // A connection that has gone away is only removed from the map once `disconnect` acquires
-        // the state gate, so a stale entry can still be present.
+        // Snapshot carriers before yielding. A disconnect can remove a connection outside
+        // the state gate while the callback is in flight.
         const carriers: Array<Connection> = []
 
         for (const [connection, direction] of session.connections) {
@@ -2712,13 +2708,10 @@ export const makeNfs4Handler = (
       }).pipe(Effect.catchTag("XdrDecodeError", () => Effect.as(Effect.void, undefined)))
 
     /**
-     * `restore` reopens the compound's own interrupt window. The caller runs the whole compound
-     * uninterruptibly so the replay-slot commit below cannot be torn in half, but an operation
-     * that stalls in the backing store must not hold the handler scope open forever, so each
-     * operation is dispatched through it. The boundary is between operations: anything that
-     * mutates server state guards itself within its own operation (see OPEN and CLOSE), and an
-     * interrupt arriving between them rolls the slot back via `rollbackSequence` so nothing stays
-     * charged for a reply that was never sent.
+     * Each operation runs through `restore` so a stalled export cannot block shutdown.
+     * Interruption rolls back only an unconsumed slot. For a compound that may change
+     * state, we mark the slot consumed after SEQUENCE succeeds and before the next
+     * operation runs, so a retry cannot repeat a mutation.
      */
     const executeCompound = (
       call: CompoundCall,
@@ -2907,22 +2900,22 @@ export const makeNfs4Handler = (
             }
 
             const response = encodedResponse.success
-            const responseBytes = addBytes(byteLength(response.length), rpcReplyOverheadBytes)
+            const responseBytes = ByteSize.sum(ByteSize.bytes(response.length), rpcReplyOverheadBytes)
 
-            if (responseBytes > byteLength(activeSession?.fore.maxResponse ?? Number.MAX_SAFE_INTEGER)) {
+            if (responseBytes > ByteSize.bytes(activeSession?.fore.maxResponse ?? Number.MAX_SAFE_INTEGER)) {
               return yield* rejectAfterExecution(Status.REP_TOO_BIG)
             }
 
             if (activeSlot !== undefined && cacheRequested) {
-              if (responseBytes > byteLength(activeSession?.fore.maxCachedResponse ?? Number.MAX_SAFE_INTEGER)) {
+              if (responseBytes > ByteSize.bytes(activeSession?.fore.maxCachedResponse ?? Number.MAX_SAFE_INTEGER)) {
                 return yield* rejectAfterExecution(Status.REP_TOO_BIG_TO_CACHE)
               }
 
-              const retainedBytes = addBytes(byteLength(call.arguments.length), byteLength(response.length))
+              const retainedBytes = ByteSize.sum(ByteSize.bytes(call.arguments.length), ByteSize.bytes(response.length))
 
               if (
                 retainedBytes > options.limits.maxReplayBytes ||
-                addBytes(
+                ByteSize.sum(
                     subtractBytes(replayBytes, activeSlot.retainedBytes ?? ByteSize.bytes(0)),
                     retainedBytes
                   ) > options.limits.maxReplayBytes
@@ -2938,7 +2931,7 @@ export const makeNfs4Handler = (
               if (activeCaller === undefined) delete activeSlot.caller
               else activeSlot.caller = activeCaller
               activeSlot.retainedBytes = retainedBytes
-              replayBytes = addBytes(replayBytes, retainedBytes)
+              replayBytes = ByteSize.sum(replayBytes, retainedBytes)
             } else if (activeSlot !== undefined) {
               const sequencePart = parts[0]
 
@@ -2952,10 +2945,10 @@ export const makeNfs4Handler = (
                   { code: second.code, status: Status.RETRY_UNCACHED_REP }
                 ]))
 
-              const retainedBytes = addBytes(byteLength(call.arguments.length), byteLength(replay.length))
+              const retainedBytes = ByteSize.sum(ByteSize.bytes(call.arguments.length), ByteSize.bytes(replay.length))
 
               if (
-                addBytes(
+                ByteSize.sum(
                   subtractBytes(replayBytes, activeSlot.retainedBytes ?? ByteSize.bytes(0)),
                   retainedBytes
                 ) > options.limits.maxReplayBytes
@@ -2971,7 +2964,7 @@ export const makeNfs4Handler = (
               if (activeCaller === undefined) delete activeSlot.caller
               else activeSlot.caller = activeCaller
               activeSlot.retainedBytes = retainedBytes
-              replayBytes = addBytes(replayBytes, retainedBytes)
+              replayBytes = ByteSize.sum(replayBytes, retainedBytes)
             }
 
             rollbackSequence = undefined
@@ -3242,7 +3235,10 @@ export const makeNfs4Handler = (
                       // operation adds two words before its body.
                       const compoundBytes = 20 + 4 * Math.ceil(parsed.tag.length / 4) + response.body.length
 
-                      if (addBytes(byteLength(compoundBytes), rpcReplyOverheadBytes) > options.limits.maxRecordBytes) {
+                      if (
+                        ByteSize.sum(ByteSize.bytes(compoundBytes), rpcReplyOverheadBytes) >
+                          options.limits.maxRecordBytes
+                      ) {
                         return { code: operation.code, status: Status.REP_TOO_BIG } satisfies ResultPart
                       }
 
@@ -3332,9 +3328,9 @@ export const makeNfs4Handler = (
                     created?: { readonly session: Uint8Array; readonly directions: number }
                   ): ResultPart => {
                     const previousRetainedBytes = client.createSessionReplay?.retainedBytes ?? ByteSize.bytes(0)
-                    const retainedBytes = byteLength(body?.length ?? 0)
+                    const retainedBytes = ByteSize.bytes(body?.length ?? 0)
                     replayBytes = subtractBytes(replayBytes, previousRetainedBytes)
-                    replayBytes = addBytes(replayBytes, retainedBytes)
+                    replayBytes = ByteSize.sum(replayBytes, retainedBytes)
                     client.sequence = nextSequenceId(client.sequence)
 
                     let nextReplay: CreateSessionReplay = { sequence: value.sequence, status, retainedBytes }
@@ -3433,7 +3429,7 @@ export const makeNfs4Handler = (
 
                     // The cached reply is charged against the replay budget; reserve it from the encoded body.
                     if (
-                      byteLength(body.length) >
+                      ByteSize.bytes(body.length) >
                         subtractBytes(options.limits.maxReplayBytes, subtractBytes(replayBytes, previousRetainedBytes))
                     ) {
                       return { code: operation.code, status: Status.DELAY }
@@ -3537,13 +3533,13 @@ export const makeNfs4Handler = (
                     options.securityFlavors?.length ?? 2
                   )
 
-                  const rpcReplyBound = addBytes(byteLength(replyBound), rpcReplyOverheadBytes)
+                  const rpcReplyBound = ByteSize.sum(ByteSize.bytes(replyBound), rpcReplyOverheadBytes)
 
-                  if (rpcReplyBound > byteLength(session.fore.maxResponse)) {
+                  if (rpcReplyBound > ByteSize.bytes(session.fore.maxResponse)) {
                     return Effect.succeed({ code: operation.code, status: Status.REP_TOO_BIG })
                   }
 
-                  if (value.cache && rpcReplyBound > byteLength(session.fore.maxCachedResponse)) {
+                  if (value.cache && rpcReplyBound > ByteSize.bytes(session.fore.maxCachedResponse)) {
                     return Effect.succeed({ code: operation.code, status: Status.REP_TOO_BIG_TO_CACHE })
                   }
 
@@ -3554,9 +3550,9 @@ export const makeNfs4Handler = (
                   const uncachedReplayBound = 12 + parsed.tag.length + (4 - parsed.tag.length % 4) % 4 +
                     44 + (parsed.operations.length > 1 ? 8 : 0)
 
-                  const retainedBound = addBytes(
-                    byteLength(call.arguments.length),
-                    byteLength(value.cache ? replyBound : uncachedReplayBound)
+                  const retainedBound = ByteSize.sum(
+                    ByteSize.bytes(call.arguments.length),
+                    ByteSize.bytes(value.cache ? replyBound : uncachedReplayBound)
                   )
 
                   if (
@@ -3586,7 +3582,7 @@ export const makeNfs4Handler = (
                     // Restore only this slot's accounting; other operations in the compound may have
                     // changed the shared counter legitimately.
                     replayBytes = subtractBytes(replayBytes, slot.retainedBytes ?? ByteSize.bytes(0))
-                    replayBytes = addBytes(replayBytes, previousSlot.retainedBytes ?? ByteSize.bytes(0))
+                    replayBytes = ByteSize.sum(replayBytes, previousSlot.retainedBytes ?? ByteSize.bytes(0))
                     slot.sequence = previousSlot.sequence
 
                     if (previousSlot.response === undefined) delete slot.response
@@ -3606,7 +3602,7 @@ export const makeNfs4Handler = (
                   }
 
                   replayBytes = subtractBytes(replayBytes, slot.retainedBytes ?? ByteSize.bytes(0))
-                  replayBytes = addBytes(replayBytes, retainedBound)
+                  replayBytes = ByteSize.sum(replayBytes, retainedBound)
                   slot.sequence = value.sequence
                   delete slot.response
                   delete slot.request
@@ -4099,7 +4095,7 @@ export const makeNfs4Handler = (
                         ),
                         Effect.andThen(mapFs(export_.readLink(reference))),
                         Effect.filterOrFail(
-                          (target) => byteLength(target.length) <= options.limits.maxStringBytes,
+                          (target) => ByteSize.bytes(target.length) <= options.limits.maxStringBytes,
                           () => Status.SERVERFAULT
                         )
                       )
