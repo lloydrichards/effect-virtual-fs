@@ -1,5 +1,11 @@
 # @effect-vfs/core
 
+## 0.13.1
+
+### Patch Changes
+
+- [#508](https://github.com/lloydrichards/effect-virtual-fs/pull/508) [`f480560`](https://github.com/lloydrichards/effect-virtual-fs/commit/f48056097cc494c409e80bdf1415fa72c8e41052) Thanks [@lloydrichards](https://github.com/lloydrichards)! - Preserve validation errors as `cause` for invalid search queries and tree transfer options, and as a `Redacted` cause for invalid checkpoint limits.
+
 ## 0.13.0
 
 ### Minor Changes

@@ -1,5 +1,13 @@
 # @effect-vfs/nfs
 
+## 0.13.1
+
+### Patch Changes
+
+- [`e062948`](https://github.com/lloydrichards/effect-virtual-fs/commit/e062948cbcaccd9d13692cee05ef795caa863cca) Thanks [@lloydrichards](https://github.com/lloydrichards)! - Release the last byte of an NFS lock when unlocking from the maximum offset through EOF, keeping the preceding bytes locked.
+- Updated dependencies [[`f480560`](https://github.com/lloydrichards/effect-virtual-fs/commit/f48056097cc494c409e80bdf1415fa72c8e41052)]:
+  - @effect-vfs/core@0.13.1
+
 ## 0.13.0
 
 ### Minor Changes
