@@ -3585,7 +3585,9 @@ describe("Locks over TCP", () => {
           length: max
         })
         yield* resultStateid(yield* onFile(holder.session, 3, unlock(held, max, max)), Operation.LOCKU)
-        assert.strictEqual((yield* statuses(yield* probe(2, max, max))).status, Status.OK)
+        const released = yield* statuses(yield* probe(2, max, max))
+        assert.strictEqual(released.status, Status.OK)
+        assert.deepStrictEqual(released.operations[2], [Operation.LOCKT, Status.OK])
 
         // The retained [0, max) has no single wire length. Both ends still conflict.
         assert.deepStrictEqual(yield* denied(yield* probe(3, 0n, 1n), Operation.LOCKT), {
