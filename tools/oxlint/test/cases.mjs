@@ -669,6 +669,17 @@ export const ruleCases = {
     valid: ["type Item = { readonly id: number }"],
     invalid: ["type Item = unknown"]
   },
+  "anti-slop/max-ternary-depth": {
+    "valid": [
+      "const value = a ? b : c ? d : e",
+      "const value = a ? b : choose(c ? d : e ? f : g)"
+    ],
+    "invalid": [
+      "const value = a ? b : c ? d : e ? f : g",
+      "const value = a ? ((b ? (c ? d : e) : f) as string) : g",
+      "const value = ((a ? b : c) ? d : e) ? f : g"
+    ]
+  },
   "anti-slop/no-widen-then-assert": {
     valid: ["const original = { id: 1 }; const result = original.id"],
     invalid: ["const broad: unknown = { id: 1 }; const result = broad as Item"]
