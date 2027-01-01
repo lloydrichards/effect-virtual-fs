@@ -50,7 +50,13 @@ export const first = (items: ReadonlyArray<string>) => items[0]!
   const productionFiles = Object.entries(policies).flatMap(([directory, policy]) => {
     if (policy.kind !== "application" && policy.kind !== "library") return []
 
-    return [directory === "apps/docs" ? "apps/docs/app/fixture.tsx" : directory + "/src/fixture.ts"]
+    const source = directory === "apps/docs" ? "apps/docs/app/fixture.tsx" : directory + "/src/fixture.ts"
+
+    if (policy.kind === "library") return [source]
+
+    const entry = directory === "apps/demo-alchemy" ? "alchemy.run.ts" : "fixture.ts"
+
+    return [source, directory + "/" + entry, directory + "/scripts/nested/fixture.ts"]
   })
 
   const unsafeFiles = [
@@ -91,17 +97,39 @@ export const get = () => data
     )
   }
 
-  const executor = await lintRootFixtures(Object.fromEntries(
-    productionFiles.map((file) => [file, "new Promise(resolve => start(resolve))"])
+  const productionSource = `import { Effect } from "effect"
+import * as Child from "effect/process/ChildProcess"
+
+new Promise(resolve => start(resolve))
+
+Child.make("mount")
+
+Effect.acquireRelease(Effect.succeed(open()), close)
+
+export const status = ok ? a : busy ? b : waiting ? c : d
+`
+
+  const production = await lintRootFixtures(Object.fromEntries(
+    productionFiles.map((file) => [file, productionSource])
   ))
 
-  assert.deepEqual(executor.participants, [...productionFiles].sort())
-  assert.deepEqual(
-    executor.diagnostics.filter(({ code }) => code === "eslint(no-promise-executor-return)")
-      .map(({ filename, severity }) => `${filename} ${severity}`).sort(),
-    productionFiles.map((file) => `${file} error`).sort(),
-    "Every handwritten library and app must reject ignored Promise executor returns"
-  )
+  assert.deepEqual(production.participants, [...productionFiles].sort())
+
+  for (
+    const code of [
+      "eslint(no-promise-executor-return)",
+      "effect(requireForceKillAfter)",
+      "effect(noEagerAcquire)",
+      "anti-slop(max-ternary-depth)"
+    ]
+  ) {
+    assert.deepEqual(
+      production.diagnostics.filter((item) => item.code === code)
+        .map(({ filename, severity }) => `${filename} ${severity}`).sort(),
+      productionFiles.map((file) => `${file} error`).sort(),
+      `${code} must fail in library source, application source, app entry points and scripts`
+    )
+  }
 
   const aliasRule = "anti-slop(require-public-internal-alias-type)"
 
