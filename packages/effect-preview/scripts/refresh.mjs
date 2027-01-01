@@ -1,8 +1,11 @@
+/// <reference types="node" />
+
 // Snapshot updates read a user-supplied checkout; regeneration and CI never fetch a moving branch.
 /* eslint-disable effecttsgo/node-builtin-import */
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { readFile, writeFile } from "node:fs/promises"
+import { parseSnapshot } from "./snapshot.mjs"
 
 const args = process.argv.slice(2)
 
@@ -19,6 +22,7 @@ if (
   )
 }
 
+/** @param {...string} args */
 const git = (...args) =>
   execFileSync("git", ["-C", checkout, ...args], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 })
 
@@ -28,12 +32,13 @@ for (const revision of [commit, base]) {
   }
 }
 
-const snapshot = JSON.parse(await readFile(new URL("../upstream/files.json", import.meta.url), "utf8"))
+const snapshot = parseSnapshot(await readFile(new URL("../upstream/files.json", import.meta.url), "utf8"))
 
 // Import only this PR's filesystem and prerequisite families. A new upstream dependency needs review.
 const selected =
   /^packages\/effect\/(?:src\/(?:virtual-file-system\/.*\.ts|(?:BytePath|Bytes|DateTime|Schema)\.ts)|test\/(?:virtual-file-system\/.*\.test\.ts|(?:BytePath|Bytes|DateTime\.UnixNano)\.test\.ts|schema\/(?:BytePath\.test\.ts|representation\/toCodeDocument\.test\.ts))|typetest\/(?:virtual-file-system\/.*\.tst\.ts|(?:BytePath|DateTime\.UnixNano)\.tst\.ts))$/
 
+/** @param {string} path */
 const isVfs = (path) => /\/(?:src|test|typetest)\/virtual-file-system\//.test(path)
 
 const paths = git("diff", "--name-only", base, commit, "--", "packages/effect").trim().split("\n").filter((path) =>
