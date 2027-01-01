@@ -7,7 +7,7 @@ import { DirectoryHandleId, FileHandleId } from "../FileHandle.js"
 import type { OwnerUpdate, Times } from "../Metadata.js"
 import type { Binding, Handle } from "../SynchronousAdapter.js"
 import { Target as CoreTarget } from "../Target.js"
-import type { FsFailure, ObjectReference, TargetInput } from "../VirtualFileSystem.js"
+import type { DirectoryHandle, FileHandle, FsFailure, ObjectReference, TargetInput } from "../VirtualFileSystem.js"
 import { Errors, Paths } from "./model.js"
 import {
   attributeHandle,
@@ -21,7 +21,7 @@ import {
   invalidateSnapshot,
   metadata,
   type runtimeOf,
-  target
+  target as resolveTarget
 } from "./runtime.js"
 
 type Runtime = NonNullable<ReturnType<typeof runtimeOf>>
@@ -30,6 +30,20 @@ type Target = TargetInput
 
 const isPath = (target: Target): target is Extract<ReturnType<typeof CoreTarget.of>, { _tag: "Path" }> =>
   !Predicate.isString(target) && "_tag" in target && Predicate.isTagged(target, "Path")
+
+const originalHandle = (runtime: Runtime, handle: FileHandle | DirectoryHandle) => {
+  if (FileHandleId in handle) return runtime.files.get(handle)
+
+  if (DirectoryHandleId in handle) return runtime.directories.get(handle)
+
+  return undefined
+}
+
+const createPolicy = (create: OpenOptions["create"]) => {
+  if (create === "never") return "existing"
+
+  return create === "ifMissing" ? "ifmissing" : create
+}
 
 const unwrap = <A>(result: Result.Result<A, Vfs.VirtualFileSystemError>): A => {
   if (Result.isFailure(result)) throw failure(result.failure)
@@ -160,17 +174,12 @@ export const bind = Effect.fnUntraced(
       if (Predicate.isTagged(chosen, "Reference")) return resolveReference(chosen.reference)
 
       if (Predicate.isTagged(chosen, "Handle")) {
-        const original = FileHandleId in chosen.handle
-          ? runtime.files.get(chosen.handle)
-          : DirectoryHandleId in chosen.handle
-          ? runtime.directories.get(chosen.handle)
-          : undefined
+        const original = originalHandle(runtime, chosen.handle)
 
         if (original === undefined) throw Errors.fsFailure("InvalidHandle", "target")
 
-        const view = "readAlloc" in original
-          ? Effect.runSync(original.sync().pipe(Effect.mapError(failure)))
-          : Effect.runSync(original.sync().pipe(Effect.mapError(failure)))
+        const acquire: Effect.Effect<Vfs.SyncFileHandle | Vfs.SyncDirectoryHandle, Vfs.OperationError> = original.sync()
+        const view = Effect.runSync(acquire.pipe(Effect.mapError(failure)))
 
         return unwrap<Vfs.ObjectObservation>(view.stat()).reference
       }
@@ -225,7 +234,7 @@ export const bind = Effect.fnUntraced(
         }
 
         const resolved = Effect.runSync(
-          Effect.result(target(runtime, t)).pipe(
+          Effect.result(resolveTarget(runtime, t)).pipe(
             Effect.provideService(Scheduler.PreventSchedulerYield, true)
           )
         )
@@ -314,7 +323,7 @@ export const bind = Effect.fnUntraced(
             ...o,
             mode: creationMode(o.mode, 0o777),
             access: o.access === "readWrite" ? "readwrite" : o.access,
-            create: o.create === "never" ? "existing" : o.create === "ifMissing" ? "ifmissing" : o.create,
+            create: createPolicy(o.create),
             noFollow,
             appendCursor: "preserve",
             truncateCursor: "preserve"
@@ -445,7 +454,7 @@ export const bind = Effect.fnUntraced(
       readLink: (path) => perform("readLink", () => binding.readLink(path)),
       realPath: (path) => perform("realPath", () => binding.realPath(path)),
       access: (path, bits) => perform("access", () => binding.access(path, bits)),
-      mkdir: (path, options) => perform("mkdir", () => binding.mkdir(path, options)),
+      mkdir: (path, mkdirOptions) => perform("mkdir", () => binding.mkdir(path, mkdirOptions)),
       rmdir: (path) => perform("rmdir", () => binding.rmdir(path)),
       unlink: (path) => perform("unlink", () => binding.unlink(path)),
       rename: (from, to) => perform("rename", () => binding.rename(from, to)),
@@ -454,8 +463,8 @@ export const bind = Effect.fnUntraced(
       chmod: (target, mode) => perform("chmod", () => binding.chmod(target, mode)),
       chown: (target, owner) => perform("chown", () => binding.chown(target, owner)),
       utimes: (target, times) => perform("utimes", () => binding.utimes(target, times)),
-      open: (path, options, noFollow, directory) =>
-        perform("open", () => binding.open(path, options, noFollow, directory))
+      open: (path, openOptions, noFollow, directory) =>
+        perform("open", () => binding.open(path, openOptions, noFollow, directory))
     }
   }
 )
