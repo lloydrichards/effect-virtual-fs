@@ -5,7 +5,7 @@ import path from "node:path"
 
 import policy from "../../../oxlint.config.ts"
 
-import { lintRootFixtures } from "./root-fixtures.mjs"
+import { lintRootFixtures, parseReport } from "./root-fixtures.mjs"
 import { checkSuppressionIntegration } from "./suppressions.mjs"
 
 const root = path.resolve(import.meta.dirname, "../../..")
@@ -33,16 +33,16 @@ export const first = (items: ReadonlyArray<string>) => items[0]!
 
   const applicationFile = "apps/demo-alchemy/src/scope.ts"
 
-  const scopeFiles = [publicFile, internalFile, testFile, applicationFile]
+  const scopeFiles = [publicFile, internalFile, testFile, applicationFile].sort()
 
   const scope = await lintRootFixtures(Object.fromEntries(scopeFiles.map((filename) => [filename, scopeSource])))
 
-  assert.deepEqual(scope.participants, scopeFiles.toSorted())
+  assert.deepEqual(scope.participants, scopeFiles)
 
   assert.deepEqual(
     scope.diagnostics.filter(({ code }) => code === "typescript(no-non-null-assertion)")
       .map(({ filename, severity }) => `${filename} ${severity}`).sort(),
-    scopeFiles.toSorted().map((filename) => `${filename} error`),
+    scopeFiles.map((filename) => `${filename} error`),
     "Non-null assertions must fail in public and internal source, tests and applications"
   )
 
@@ -85,7 +85,9 @@ export const get = () => data
   const scopeRules = new Set([aliasRule, signatureRule, constructionRule])
 
   assert.deepEqual(
-    scope.diagnostics.filter(({ code }) => scopeRules.has(code)).map(({ code, filename }) => `${filename} ${code}`)
+    scope.diagnostics.filter(({ code }) => code !== undefined && scopeRules.has(code)).map(({ code, filename }) =>
+      `${filename} ${code}`
+    )
       .sort(),
     [
       `${publicFile} ${aliasRule}`,
@@ -148,18 +150,29 @@ export function mode(kind: "file" | "directory") {
       "json"
     ]
 
+    /**
+     * @param {string[]} paths
+     * @param {string[]} [flags]
+     */
     const lint = (paths, flags = []) => {
       const result = Bun.spawnSync([...args, ...flags, ...paths], { cwd: directory })
 
       assert(result.exitCode === 0 || result.exitCode === 1, result.stderr.toString())
 
-      const { diagnostics } = JSON.parse(result.stdout.toString())
+      const { diagnostics, number_of_files } = parseReport(result.stdout.toString())
+
+      assert.equal(number_of_files, paths.length)
 
       assert.equal(result.exitCode, diagnostics.length === 0 ? 0 : 1, result.stderr.toString())
 
-      return diagnostics.map(({ code }) => code).sort()
+      return diagnostics.map(({ code }) => {
+        assert(code, "Expected a rule code for every custom lint diagnostic")
+
+        return code
+      }).sort()
     }
 
+    /** @param {import("oxlint").OxlintConfig["rules"]} rules */
     const writeConfig = (rules) =>
       writeFile(
         configPath,

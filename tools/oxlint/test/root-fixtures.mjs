@@ -1,3 +1,5 @@
+/// <reference types="bun" />
+import * as Schema from "effect/Schema"
 import { strict as assert } from "node:assert"
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -5,7 +7,39 @@ import path from "node:path"
 
 const root = path.resolve(import.meta.dirname, "../../..")
 
-/** Lint repository-relative fixture paths with the root TypeScript config. */
+// Oxlint omits the rule code for unused suppression directives.
+const isReport = Schema.is(Schema.Struct({
+  number_of_files: Schema.Int,
+  diagnostics: Schema.Array(Schema.Struct({
+    filename: Schema.String,
+    severity: Schema.String,
+    code: Schema.optionalKey(Schema.String),
+    message: Schema.String
+  }))
+}))
+
+/** @param {string} stdout */
+export function parseReport(stdout) {
+  /** @type {unknown} */
+  const report = JSON.parse(stdout)
+
+  assert(isReport(report), `Malformed Oxlint report: ${stdout}`)
+
+  for (const { code, filename, message } of report.diagnostics) {
+    const valid = code === undefined
+      ? /^Unused oxlint-disable directive \(no problems were reported(?: from .+)?\)\.$/.test(message)
+      : code.trim().length > 0
+
+    assert(valid, `Missing Oxlint rule code in ${filename}: ${message}`)
+  }
+
+  return report
+}
+
+/**
+ * Lint repository-relative fixture paths with the root TypeScript config.
+ * @param {Record<string, string>} files
+ */
 export async function lintRootFixtures(files) {
   const directory = await mkdtemp(path.join(tmpdir(), "vfs-root-lint-"))
 
@@ -44,15 +78,13 @@ export default {
 
     assert(report.exitCode === 0 || report.exitCode === 1, report.stderr.toString())
 
-    const { diagnostics } = JSON.parse(report.stdout.toString())
+    const participants = participation.stdout.toString().trim().split("\n").filter(Boolean).sort()
+    const { diagnostics, number_of_files } = parseReport(report.stdout.toString())
 
-    assert(Array.isArray(diagnostics), "Oxlint did not return diagnostics for root scope fixtures")
+    assert.equal(number_of_files, participants.length)
     assert.equal(report.exitCode, diagnostics.length === 0 ? 0 : 1, report.stderr.toString())
 
-    return {
-      participants: participation.stdout.toString().trim().split("\n").filter(Boolean).sort(),
-      diagnostics
-    }
+    return { participants, diagnostics }
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
