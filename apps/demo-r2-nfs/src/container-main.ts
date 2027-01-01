@@ -34,7 +34,11 @@ const program = Effect.scoped(Effect.gen(function*() {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 
     const runCommand = Effect.fn("R2Demo.runCommand")(function*(command: string, args: ReadonlyArray<string>) {
-      const code = yield* spawner.exitCode(ChildProcess.make(command, args, { stdout: "inherit", stderr: "inherit" }))
+      const code = yield* spawner.exitCode(ChildProcess.make(command, args, {
+        stdout: "inherit",
+        stderr: "inherit",
+        forceKillAfter: "2 seconds"
+      })).pipe(Effect.timeout("30 seconds"))
 
       if (code !== 0) return yield* new CommandFailed({ command, code })
     })
@@ -45,9 +49,7 @@ const program = Effect.scoped(Effect.gen(function*() {
 
     if (readOnly) options.push("ro")
 
-    yield* runCommand("mount", ["-t", "nfs", "-o", options.join(","), "127.0.0.1:/", mountPoint]).pipe(
-      Effect.timeout("30 seconds")
-    )
+    yield* runCommand("mount", ["-t", "nfs", "-o", options.join(","), "127.0.0.1:/", mountPoint])
     yield* Effect.addFinalizer(() =>
       runCommand("umount", [mountPoint]).pipe(
         Effect.catch((error) => Effect.logWarning(`Could not unmount ${mountPoint}: ${error.message}`))
