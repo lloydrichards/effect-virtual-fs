@@ -1,3 +1,5 @@
+/// <reference types="node" />
+
 // Standalone compatibility experiment. Run in a fresh Node process; mounts and CJS caches are global.
 /* eslint-disable effecttsgo/node-builtin-import */
 import { VirtualFileSystem as Vfs } from "@effect-vfs/core"
@@ -6,12 +8,14 @@ import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Predicate from "effect/Predicate"
+import * as Schema from "effect/Schema"
 import * as Scope from "effect/Scope"
 import assert from "node:assert/strict"
 import * as fs from "node:fs"
 import { createRequire } from "node:module"
 import path from "node:path"
 import { create } from "node:vfs"
+import { checkRouting } from "./routing.ts"
 
 const require = createRequire(import.meta.url)
 
@@ -19,16 +23,24 @@ assert.ok(process.argv[2], "Pass the path to typescript@5.9.3/lib/typescript.js"
 
 const compilerPath = path.resolve(process.argv[2])
 
-const compilerVersion = require(compilerPath).version
+const isPinned = Schema.is(Schema.Struct({ version: Schema.Literal("5.9.3") }))
 
-assert.equal(compilerVersion, "5.9.3")
+/** @type {unknown} */
+const compiler = require(compilerPath)
 
+assert.ok(isPinned(compiler), "Expected TypeScript 5.9.3")
+
+/**
+ * @template A, E
+ * @param {Effect.Effect<A, E, import("effect/Layer").Success<typeof NodeCrypto.layer>>} effect
+ */
 const run = (effect) => Effect.runPromise(effect.pipe(Effect.provide(NodeCrypto.layer)))
 
 const source = "import { price } from \"./price\"; export const result: number = price(100);\n"
 
 const original = "export const price = (amount: number): number => amount;\n"
 
+/** @type {Array<Vfs.Fixture["entries"][number]>} */
 const entries = [
   { kind: "directory", path: "/src" },
   { kind: "directory", path: "/compiler" },
@@ -50,6 +62,29 @@ const baseVolume = await run(Vfs.fromFixture({ entries }, { execution: "sync" })
 
 const base = await run(baseVolume.snapshot)
 
+/** @typedef {typeof import("typescript-js")} Compiler */
+
+/**
+ * @param {unknown} value
+ * @returns {value is Pick<Compiler, "createProgram" | "getPreEmitDiagnostics"> & {
+ *   ScriptTarget: Pick<Compiler["ScriptTarget"], "ES2022">,
+ *   ModuleKind: Pick<Compiler["ModuleKind"], "CommonJS">,
+ *   ModuleResolutionKind: Pick<Compiler["ModuleResolutionKind"], "Node10">
+ * }}
+ */
+function isCompiler(value) {
+  return isPinned(value) &&
+    Predicate.hasProperty(value, "createProgram") && Predicate.isFunction(value.createProgram) &&
+    Predicate.hasProperty(value, "getPreEmitDiagnostics") && Predicate.isFunction(value.getPreEmitDiagnostics) &&
+    Schema.is(Schema.Struct({
+      ScriptTarget: Schema.Struct({ ES2022: Schema.Int }),
+      ModuleKind: Schema.Struct({ CommonJS: Schema.Int }),
+      ModuleResolutionKind: Schema.Struct({ Node10: Schema.Int })
+    }))(value)
+}
+
+const isOutput = Schema.is(Schema.Struct({ result: Schema.Finite }))
+
 const results = []
 
 for (const [name, multiplier, expected] of [["A", "0.8", 80], ["B", "0.9", 90]]) {
@@ -66,14 +101,20 @@ for (const [name, multiplier, expected] of [["A", "0.8", 80], ["B", "0.9", 90]])
     )
   )
   const scope = Scope.makeUnsafe()
+  /** @type {import("./routing.ts").Mountable | undefined} */
   let routing
+  /** @type {string | undefined} */
   let root
 
   try {
     const provider = await run(NodeVirtualProvider.bind(volume).pipe(Effect.provideService(Scope.Scope, scope)))
-    routing = create(provider)
+    const mounted = create(provider)
+    checkRouting(mounted)
+    routing = mounted
     root = routing.mount()
+    /** @type {unknown} */
     const ts = require(`${root}/compiler/typescript.cjs`)
+    assert.ok(isCompiler(ts), "Expected the mounted TypeScript compiler API")
 
     const options = {
       target: ts.ScriptTarget.ES2022,
@@ -108,7 +149,10 @@ for (const [name, multiplier, expected] of [["A", "0.8", 80], ["B", "0.9", 90]])
     assert.equal(first.emitted.emitSkipped, false)
     const output = Buffer.from(await run(caller.readFile("/dist/index.js"))).toString()
     assert.match(output, /require\("\.\/price"\)/)
-    assert.equal(require(`${root}/dist/index.js`).result, expected)
+    /** @type {unknown} */
+    const built = require(`${root}/dist/index.js`)
+    assert.ok(isOutput(built))
+    assert.equal(built.result, expected)
     const capture = await run(volume.capture())
     assert.equal(capture.changes.filter(Predicate.isTagged("Added")).length, 3)
 
@@ -153,7 +197,7 @@ process.stdout.write(
     {
       result: "passed",
       node: process.version,
-      typescript: compilerVersion,
+      typescript: compiler.version,
       platform: process.platform,
       arch: process.arch,
       customCompilerHost: false,
