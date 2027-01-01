@@ -9,14 +9,11 @@ import * as fs from "node:fs"
 import type { FileHandle } from "node:fs/promises"
 import type { Readable, Writable } from "node:stream"
 import { finished } from "node:stream/promises"
-import { create, type VirtualFileSystem } from "node:vfs"
+import { create } from "node:vfs"
 import * as Provider from "../src/NodeVirtualProvider.js"
+import { checkRouting } from "./routing.js"
 
-// @types/node 26.6.3 omits the mount methods present in the qualified runtime.
-export interface Mountable extends VirtualFileSystem {
-  mount(): string
-  unmount(): void
-}
+export type { Mountable } from "./routing.js"
 
 export const mount = async (options?: Provider.Options, volume?: Vfs.Volume) => {
   const shared = volume ??
@@ -28,8 +25,8 @@ export const mount = async (options?: Provider.Options, volume?: Vfs.Volume) => 
     Provider.bind(shared, options).pipe(Effect.provideService(Scope.Scope, scope))
   )
 
-  // SAFETY: Node 26.11.1 exposes mount/unmount; the pinned runtime tests invoke both.
-  const routing = create(provider) as Mountable
+  const routing = create(provider)
+  checkRouting(routing)
   const root = routing.mount()
   const caller = await Effect.runPromise(shared.caller())
   const descriptors = new Set<number>()
