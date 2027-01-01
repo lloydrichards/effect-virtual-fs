@@ -97,3 +97,5 @@ Retry limits without a predicate remain advisory. The single-return helper stays
 
 The SQL transaction rule uses Effect HTTP and SQL bindings, including VFS clients returned by `withoutTransforms()`.
 VFS omits the upstream XRPC checks and recognizes requests deferred with the same client’s `afterCommit`.
+
+The ternary depth rule uses the shared expression helpers. VFS fixes the maximum at two levels and reports each chain once.

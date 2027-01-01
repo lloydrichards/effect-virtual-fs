@@ -1,4 +1,20 @@
 {
+  "anti-slop/max-ternary-depth": [
+    "core",
+    "memory",
+    "nfs",
+    "node",
+    "persistence",
+    "demo-overlay",
+    "demo-agent-tools",
+    "demo-alchemy",
+    "virtual-build",
+    "demo-r2-nfs",
+    "demo-typescript-workbench",
+    "docs",
+    "nfs-preview",
+    "scratchpad"
+  ],
   "anti-slop/no-widen-then-assert": "all",
   "anti-slop/no-known-value-widening": "all",
   "anti-slop/no-unknown-parameters": "all",

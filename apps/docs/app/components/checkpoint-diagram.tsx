@@ -38,6 +38,19 @@ export function CheckpointDiagram() {
   )
 }
 
+function ownerLabel(uid: number) {
+  switch (uid) {
+    case 0:
+      return "Admin"
+    case 1000:
+      return "Editor"
+    case 2000:
+      return "Reader"
+    default:
+      return String(uid)
+  }
+}
+
 function accessLabel(mask: number) {
   switch (mask & 6) {
     case 6:
@@ -69,7 +82,7 @@ export function FilePermissions() {
     else {
       groups.set(key, {
         paths: [path],
-        owner: uid === 0 ? "Admin" : uid === 1000 ? "Editor" : uid === 2000 ? "Reader" : String(uid),
+        owner: ownerLabel(uid),
         mode: mode.toString(8).padStart(4, "0"),
         reader: accessLabel(policy.reader),
         editor: accessLabel(policy.editor)
