@@ -31,24 +31,17 @@ void test("serves the built workbench and compiles and runs its starter program 
     "--experimental-vfs",
     fileURLToPath(new URL("../src/workbench/server.ts", import.meta.url)),
     "--production"
-  ], { env, stdio: "inherit" })
+  ], { env, stdio: ["inherit", "inherit", "inherit", "ipc"] })
 
   const exited = once(child, "exit")
 
   try {
-    const startup = AbortSignal.timeout(15_000)
+    const ready = once(child, "message", { signal: AbortSignal.timeout(15_000) })
+    assert.strictEqual((await Promise.race([ready, exited]))[0], "ready", "Workbench exited before startup")
 
-    while (
-      !(await fetch(origin + "/rpc", { signal: AbortSignal.any([startup, AbortSignal.timeout(1_000)]) })
-        .then((response) => response.status === 404 || response.status === 405)
-        .catch(() => false))
-    ) {
-      assert.ok(
-        child.exitCode === null && child.signalCode === null && !startup.aborted,
-        "Workbench RPC server did not start"
-      )
-      await setTimeout(50)
-    }
+    const rpcProbe = await fetch(origin + "/rpc", { signal: AbortSignal.timeout(5_000) })
+    assert.ok(rpcProbe.status === 404 || rpcProbe.status === 405)
+    await rpcProbe.body?.cancel()
 
     const shell = await fetch(origin, { signal: AbortSignal.timeout(5_000) })
     assert.equal(shell.status, 200)
