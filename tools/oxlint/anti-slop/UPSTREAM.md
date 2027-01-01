@@ -99,3 +99,5 @@ The SQL transaction rule uses Effect HTTP and SQL bindings, including VFS client
 VFS omits the upstream XRPC checks and recognizes requests deferred with the same client’s `afterCommit`.
 
 The ternary depth rule uses the shared expression helpers. VFS fixes the maximum at two levels and reports each chain once.
+
+The eager acquisition rule uses the existing effect-oxlint runtime and namespace helpers. Its diagnostic explains the interruption window before finalizer registration.
