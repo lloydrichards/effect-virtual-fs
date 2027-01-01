@@ -1,7 +1,7 @@
 import { VirtualFileSystem as Vfs } from "@effect-vfs/core"
 import * as BunCrypto from "@effect/platform-bun/BunCrypto"
 import { assert, it } from "@effect/vitest"
-import { ByteSize, Effect } from "effect"
+import { ByteSize, Effect, Schema } from "effect"
 import * as Fs from "node:fs/promises"
 import * as Os from "node:os"
 import * as Path from "node:path"
@@ -9,8 +9,12 @@ import { fileURLToPath } from "node:url"
 import { describe } from "vitest"
 import { buildVirtual, demoFixture } from "../src/VirtualBuild.js"
 
+const decodeModule = Schema.decodeUnknownEffect(Schema.Struct({ value: Schema.Union([Schema.Finite, Schema.String]) }))
+
 const evaluate = (code: string) =>
-  Effect.promise(() => import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`))
+  Effect.promise(() => import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`)).pipe(
+    Effect.flatMap(decodeModule)
+  )
 
 describe("standalone virtual builds", () => {
   it.live("should build, rebuild, and resolve a package through the demo CLI", () =>
