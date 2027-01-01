@@ -43,7 +43,7 @@ sources:
     title: Custom rule provenance and local contract
   - resource: ../../packages/effect-preview/upstream/manifest.json
     title: Imported engine provenance
-generated: { by: codex/okf, at: "2026-12-29T06:11:00+01:00" }
+generated: { by: codex/okf, at: "2027-01-01T13:43:06+01:00" }
 ---
 
 # Repository validation policy
@@ -104,10 +104,14 @@ When translating a failure into another error, preserve its cause locally. Keep 
 messages and other serialized contracts that omit the original failure.
 
 Use `bun run lint:audit` to measure candidates across the included files. The coverage registry records full checks,
-area promotions and audit-only rules. Wrapped plugins also check changed lines outside promoted areas. Lint rejects explicit `any` and non-null assertions
-throughout the lint scope. A bounded retry can be appropriate
-when every failure is transient, so review missing retry filters in the audit. Keep assertionless tests, sleeps and
-timeouts under review because Effect failures and runtime readiness probes can be meaningful test outcomes.
+area promotions and audit-only rules. Wrapped plugins also check changed lines outside promoted areas. Lint rejects explicit `any`, non-null assertions, the broad `Function` type and ambient `require` imports
+throughout the lint scope. Check switches over finite unions exhaustively. Throw and reject with errors and treat promise
+rejection inputs as unknown. The coverage registry lists the areas that also reject unsafe assignments, calls, arguments,
+member access and returns. The Node test area, preview tooling and repository tooling still have untyped inputs.
+
+Check an observable outcome in tests. Effect tests may return a local `Effect.fnUntraced` helper that performs the assertions.
+Wait for a readiness signal instead of sleeping for a fixed interval. Keep timeout durations and missing retry filters advisory.
+Runtime probes can require deadlines, and bounded retries can be appropriate when every failure is transient.
 
 Enabled Oxlint rules report errors. Root Oxlint rejects unused disable directives. Keep suppressions scoped to the rules
 that report a diagnostic on that code.
@@ -122,7 +126,7 @@ test. The comparison reads source as data. Review computed configuration, plugin
 
 Lint permits domain names such as `Shape`, ordinary `typeof` narrowing, and conditional property omission. Use Schema or
 explicit validation at input boundaries. Typed promise checks catch an async callback passed to a synchronous API.
-Handwritten library source also checks exhaustiveness, unsafe uses of `any`, and unnecessary conditions. Literal
+Handwritten library source also checks unnecessary conditions. Literal
 infinite loops are permitted. Retain validation of runtime input and explain any type-analysis exception at the check.
 
 Use Fallow to check unused files, value exports and type exports in handwritten library source. Treat published package

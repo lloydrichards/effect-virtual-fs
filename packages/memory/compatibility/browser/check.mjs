@@ -1,3 +1,5 @@
+/// <reference types="node" />
+
 import { smoke } from "../../.cache/browser/index.js"
 
 if (await smoke() !== "browser bundle:1") {

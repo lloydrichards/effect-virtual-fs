@@ -106,6 +106,11 @@ export function forbiddenImport(workspace, target, specifier) {
   }
 }
 
+/**
+ * @param {string} directory
+ * @param {string} repositoryRoot
+ * @returns {Promise<Array<string>>}
+ */
 async function sources(directory, repositoryRoot) {
   const result = []
 

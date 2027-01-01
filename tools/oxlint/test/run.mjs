@@ -1,3 +1,4 @@
+import * as Schema from "effect/Schema"
 import { strict as assert } from "node:assert"
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -35,11 +36,25 @@ assert.deepEqual(
   "Every custom or registered rule needs accepted and rejected fixtures"
 )
 
+const isReport = Schema.is(Schema.Struct({
+  number_of_files: Schema.Int,
+  diagnostics: Schema.Array(Schema.Struct({
+    code: Schema.String,
+    filename: Schema.String,
+    labels: Schema.NonEmptyArray(Schema.Struct({ span: Schema.Struct({ line: Schema.Int }) }))
+  }))
+}))
+
+/**
+ * @param {import("bun").SyncSubprocess<"pipe", "pipe">} result
+ * @param {string} file
+ */
 const parseReport = (result, file, expectedFiles = 1) => {
   assert(result.exitCode === 0 || result.exitCode === 1, `Oxlint crashed for ${file}: ${result.stderr.toString()}`)
+  /** @type {unknown} */
   const report = JSON.parse(result.stdout.toString())
+  assert(isReport(report), `Malformed Oxlint report for ${file}: ${result.stdout.toString()}`)
   assert.equal(report.number_of_files, expectedFiles, `Unexpected file count for ${file}`)
-  assert(Array.isArray(report.diagnostics), `Oxlint did not return diagnostics for ${file}`)
   assert.equal(
     result.exitCode,
     report.diagnostics.length === 0 ? 0 : 1,
@@ -235,14 +250,13 @@ export const curriedExternal = task.pipe(${identifier}.catchIf((_error: Failure)
     ], { cwd: root })
 
     assert.deepEqual(
-      parseReport(result, filePath).map((diagnostic) => [
-        diagnostic.code,
-        diagnostic.labels[0].span.line
-      ]).sort(),
+      [...parseReport(result, filePath)]
+        .sort((a, b) => a.code.localeCompare(b.code) || a.labels[0].span.line - b.labels[0].span.line)
+        .map(({ code, labels }) => [code, labels[0].span.line]),
       [
+        ["anti-slop-effect(no-manual-effect-error-tag)", 7],
         ["anti-slop-effect(no-manual-effect-error-tag)", 11],
         ["anti-slop-effect(no-manual-effect-error-tag)", 12],
-        ["anti-slop-effect(no-manual-effect-error-tag)", 7],
         ["anti-slop-effect(no-manual-tag-comparison)", 9],
         ["effecttsgo(catch-all-tag-dispatch-to-catch-tag)", 5],
         ["effecttsgo(catch-if-tag-to-catch-tag)", 6]

@@ -1,5 +1,9 @@
 # Bundle update log
 
+## 2027-01-01
+
+- Extend [type safety and test checks](decisions/repository-validation.md) beyond library source and document the remaining audit areas.
+
 ## 2026-12-29
 
 - Block [non-null assertions](decisions/repository-validation.md) across the full lint scope.
