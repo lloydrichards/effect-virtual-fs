@@ -1,20 +1,26 @@
+/// <reference types="node" />
+
 import { readdir, readFile } from "node:fs/promises"
-import { createRequire, isBuiltin } from "node:module"
+import { isBuiltin } from "node:module"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
+import ts from "typescript-js"
 import { discoverWorkspaces, publicEntries } from "./repository.mjs"
 
 const root = fileURLToPath(new URL("../../", import.meta.url))
 
-const require = createRequire(new URL("../../packages/effect-preview/package.json", import.meta.url))
+/** @import { DiscoveredWorkspace } from "./repository.mjs" */
 
-const ts = require("typescript-js")
-
-/** Capture imports with their runtime meaning, including mixed import/export lists. */
+/**
+ * Capture imports with their runtime meaning, including mixed import/export lists.
+ * @param {string} source
+ */
 export function imports(source, filename = "source.ts") {
   const file = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true)
+  /** @type {Array<{ specifier: string, runtime: boolean }>} */
   const result = []
 
+  /** @param {ts.Node} node */
   const visit = (node) => {
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
       const clause = node.importClause
@@ -47,13 +53,20 @@ export function imports(source, filename = "source.ts") {
   return result
 }
 
-/** Return one path per runtime cycle, without treating shared dependencies as cycles. */
+/**
+ * Return one path per runtime cycle, without treating shared dependencies as cycles.
+ * @param {ReadonlyMap<string, Iterable<string>>} graph
+ */
 export function cycles(graph) {
   const complete = new Set()
+  /** @type {Map<string, number>} */
   const active = new Map()
+  /** @type {Array<string>} */
   const stack = []
+  /** @type {Array<Array<string>>} */
   const found = []
 
+  /** @param {string} file */
   const visit = (file) => {
     if (active.has(file)) {
       found.push([...stack.slice(active.get(file)), file])
@@ -76,9 +89,14 @@ export function cycles(graph) {
   return found
 }
 
+/**
+ * @param {DiscoveredWorkspace} workspace
+ * @param {DiscoveredWorkspace | undefined} target
+ * @param {string} specifier
+ */
 export function forbiddenImport(workspace, target, specifier) {
   if (target && target.manifest.name !== workspace.manifest.name) {
-    if (!(workspace.policy.allowedDependencies ?? []).includes(target.manifest.name)) {
+    if (!(workspace.policy?.allowedDependencies ?? []).includes(target.manifest.name)) {
       return `${workspace.manifest.name} may not depend on ${target.manifest.name}`
     }
 
@@ -119,7 +137,7 @@ async function sources(directory, repositoryRoot) {
   try {
     entries = await readdir(path.join(repositoryRoot, directory), { withFileTypes: true })
   } catch (error) {
-    if (error?.code === "ENOENT") return []
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return []
     throw error
   }
 
@@ -133,19 +151,30 @@ async function sources(directory, repositoryRoot) {
   return result
 }
 
+/** @param {{directory?: string, workspaces?: ReadonlyArray<DiscoveredWorkspace>, quiet?: boolean}} options */
 export async function checkBoundaries({ directory = root, workspaces, quiet = false } = {}) {
   workspaces ??= await discoverWorkspaces(directory)
   const byName = new Map(workspaces.map((workspace) => [workspace.manifest.name, workspace]))
+  /** @type {Map<string, DiscoveredWorkspace>} */
   const files = new Map()
 
   for (const workspace of workspaces) {
-    for (const sourceDirectory of workspace.policy.sourceDirectories ?? ["src", "app"]) {
+    if (!workspace.policy) throw new Error(workspace.directory + ": missing repository validation policy")
+
+    const directories = "sourceDirectories" in workspace.policy ? workspace.policy.sourceDirectories : undefined
+
+    if (directories != null && (!Array.isArray(directories) || !directories.every((dir) => typeof dir === "string"))) {
+      throw new Error(workspace.directory + ": invalid source directory list")
+    }
+
+    for (const sourceDirectory of directories ?? ["src", "app"]) {
       for (const file of await sources(`${workspace.directory}/${sourceDirectory}`, directory)) {
         files.set(file, workspace)
       }
     }
   }
 
+  /** @type {Map<string, ts.CompilerOptions>} */
   const compilerOptions = new Map()
 
   for (const workspace of workspaces) {
@@ -159,9 +188,14 @@ export async function checkBoundaries({ directory = root, workspaces, quiet = fa
     )
   }
 
-  const graph = new Map([...files.keys()].map((file) => [file, new Set()]))
+  /** @type {Map<string, Set<string>>} */
+  const graph = new Map()
   const issues = []
 
+  /**
+   * @param {string} from
+   * @param {string} specifier
+   */
   const resolveRelative = (from, specifier) => {
     const candidate = path.posix.normalize(path.posix.join(path.posix.dirname(from), specifier)).replace(
       /\.[cm]?js$/,
@@ -172,17 +206,22 @@ export async function checkBoundaries({ directory = root, workspaces, quiet = fa
   }
 
   for (const [file, workspace] of files) {
+    /** @type {Set<string>} */
+    const dependencies = new Set()
+    graph.set(file, dependencies)
+
     for (const entry of imports(await readFile(path.join(directory, file), "utf8"), file)) {
       const packageName = entry.specifier.startsWith("@")
         ? entry.specifier.split("/").slice(0, 2).join("/")
         : entry.specifier.split("/")[0]
 
       let target = byName.get(packageName)
+      /** @type {string | undefined} */
       let resolved
 
       if (entry.specifier.startsWith(".")) {
         resolved = resolveRelative(file, entry.specifier)
-        target = files.get(resolved)
+        target = resolved ? files.get(resolved) : undefined
 
         if (!resolved && entry.runtime && !/\.(?:css|json|svg|png|jpg|webp|mdx|html)(?:\?.*)?$/.test(entry.specifier)) {
           issues.push(`${file}: unresolved source import ${entry.specifier}`)
@@ -191,7 +230,7 @@ export async function checkBoundaries({ directory = root, workspaces, quiet = fa
         const resolution = ts.resolveModuleName(
           entry.specifier,
           path.join(directory, file),
-          compilerOptions.get(workspace.directory),
+          compilerOptions.get(workspace.directory) ?? {},
           ts.sys
         ).resolvedModule
 
@@ -212,7 +251,7 @@ export async function checkBoundaries({ directory = root, workspaces, quiet = fa
 
       if (forbidden) issues.push(`${file}: ${forbidden}: ${entry.specifier}`)
 
-      if (entry.runtime && resolved) graph.get(file).add(resolved)
+      if (entry.runtime && resolved) dependencies.add(resolved)
     }
   }
 

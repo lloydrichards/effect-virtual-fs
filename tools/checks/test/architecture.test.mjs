@@ -5,6 +5,10 @@ import path from "node:path"
 import { test } from "node:test"
 import { checkBoundaries, cycles, forbiddenImport, imports } from "../boundaries.mjs"
 
+/**
+ * @param {string} name
+ * @param {string[]} [allowedDependencies]
+ */
 const workspace = (name, allowedDependencies = []) => ({ manifest: { name }, policy: { allowedDependencies } })
 
 await test("should omit runtime edges when imports and reexports are type-only", () => {
@@ -30,8 +34,19 @@ await test("should retain runtime edges when modules are loaded for execution", 
     require("./require.js")
   `)
 
-  assert.equal(actual.length, 8)
-  assert(actual.every((entry) => entry.runtime))
+  assert.deepEqual(
+    actual,
+    [
+      "./inline-import.js",
+      "./inline-export.js",
+      "./side.js",
+      "./default.js",
+      "./mixed.js",
+      "./export.js",
+      "./dynamic.js",
+      "./require.js"
+    ].map((specifier) => ({ specifier, runtime: true }))
+  )
 })
 
 await test("should report cycles when a dependency returns to an active module", () => {
@@ -112,6 +127,8 @@ await test("should enforce Node builtin restrictions in the complete source grap
     }
 
     await assert.rejects(checkBoundaries(options), (error) => {
+      assert(error instanceof Error)
+
       const diagnostics = error.message.split("\n").map((line) =>
         `${line.slice(0, line.indexOf(": "))} ${line.slice(line.lastIndexOf(": ") + 2)}`
       )
