@@ -1,3 +1,6 @@
+/// <reference types="node" />
+
+import * as Schema from "effect/Schema"
 import { spawnSync } from "node:child_process"
 import { access, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
@@ -8,25 +11,45 @@ import { discoverWorkspaces, publicEntries } from "./repository.mjs"
 
 const root = fileURLToPath(new URL("../../", import.meta.url))
 
-/** Both halves of a published entrypoint must be present in the actual archive. */
-export async function validatePackedExports(directory, manifest) {
-  for (const { subpath } of publicEntries({ directory, manifest })) {
-    const target = manifest.exports[subpath]
+/** @import { DiscoveredWorkspace, WorkspaceManifest } from "./repository.mjs" */
 
-    for (const field of ["types", "import"]) {
-      const destination = path.resolve(directory, target[field])
+const isExportMap = Schema.is(Schema.Record(Schema.String, Schema.Unknown))
+
+const isExport = Schema.is(Schema.Struct({ types: Schema.String, import: Schema.String }))
+
+/**
+ * Both halves of a published entrypoint must be present in the actual archive.
+ * @param {string} directory
+ * @param {WorkspaceManifest} manifest
+ */
+export async function validatePackedExports(directory, manifest) {
+  const entries = publicEntries({ directory, manifest })
+  const targets = isExportMap(manifest.exports) ? manifest.exports : undefined
+
+  for (const { subpath } of entries) {
+    const target = targets?.[subpath]
+
+    if (!isExport(target)) throw new Error(`${manifest.name}${subpath}: invalid packed export`)
+
+    for (const [field, file] of Object.entries({ types: target.types, import: target.import })) {
+      const destination = path.resolve(directory, file)
 
       if (!destination || !destination.startsWith(`${directory}${path.sep}`)) {
         throw new Error(`${manifest.name}${subpath}: ${field} must name a file in the package`)
       }
 
       await access(destination).catch(() => {
-        throw new Error(`${manifest.name}${subpath}: packed ${field} target is missing: ${target[field]}`)
+        throw new Error(`${manifest.name}${subpath}: packed ${field} target is missing: ${file}`)
       })
     }
   }
 }
 
+/**
+ * @param {string} command
+ * @param {Array<string>} args
+ * @param {{cwd?: string}} options
+ */
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, { encoding: "utf8", ...options })
 
@@ -37,6 +60,24 @@ function run(command, args, options = {}) {
   return result.stdout
 }
 
+const hasVersion = Schema.is(Schema.Struct({ version: Schema.String }))
+
+/** @param {string} filename */
+async function readVersion(filename) {
+  /** @type {unknown} */
+  const manifest = JSON.parse(await readFile(filename, "utf8"))
+
+  if (!hasVersion(manifest)) throw new Error("Missing compiler version in " + filename)
+
+  return manifest.version
+}
+
+const hasName = Schema.is(Schema.Struct({ name: Schema.String }))
+
+/**
+ * @param {DiscoveredWorkspace} workspace
+ * @param {string} name
+ */
 async function dependencyRoot(workspace, name) {
   const require = createRequire(path.join(root, workspace.directory, "package.json"))
 
@@ -47,9 +88,12 @@ async function dependencyRoot(workspace, name) {
 
     while (directory !== path.dirname(directory)) {
       try {
-        if (JSON.parse(await readFile(path.join(directory, "package.json"), "utf8")).name === name) return directory
+        /** @type {unknown} */
+        const manifest = JSON.parse(await readFile(path.join(directory, "package.json"), "utf8"))
+
+        if (hasName(manifest) && manifest.name === name) return directory
       } catch (error) {
-        if (error.code !== "ENOENT") throw error
+        if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error
       }
 
       directory = path.dirname(directory)
@@ -67,6 +111,7 @@ export async function checkConsumers() {
   const temporary = await mkdtemp(path.join(tmpdir(), "effect-vfs-consumers-"))
 
   try {
+    /** @type {Map<string, string>} */
     const archives = new Map()
 
     for (const workspace of published) {
@@ -79,11 +124,11 @@ export async function checkConsumers() {
 
     const compilers = [
       {
-        version: JSON.parse(await readFile(classic.resolve("typescript-js/package.json"), "utf8")).version,
+        version: await readVersion(classic.resolve("typescript-js/package.json")),
         binary: classic.resolve("typescript-js/bin/tsc")
       },
       {
-        version: JSON.parse(await readFile(path.join(root, "node_modules/typescript/package.json"), "utf8")).version,
+        version: await readVersion(path.join(root, "node_modules/typescript/package.json")),
         binary: path.join(root, "node_modules/typescript/bin/tsc")
       }
     ]
@@ -99,6 +144,7 @@ export async function checkConsumers() {
       const modules = path.join(consumer, "node_modules")
       const staged = new Set()
 
+      /** @param {DiscoveredWorkspace} current */
       const stage = async (current) => {
         if (staged.has(current.manifest.name)) return
         staged.add(current.manifest.name)
@@ -115,9 +161,11 @@ export async function checkConsumers() {
         const dependencies = { ...current.manifest.dependencies, ...current.manifest.peerDependencies }
 
         for (const name of Object.keys(dependencies)) {
-          if (sdkFree && current === workspace && name !== "effect" && !byName.has(name)) continue
+          const local = byName.get(name)
 
-          if (byName.has(name)) await stage(byName.get(name))
+          if (sdkFree && current === workspace && name !== "effect" && !local) continue
+
+          if (local) await stage(local)
           else {
             const target = path.join(modules, name)
             await mkdir(path.dirname(target), { recursive: true })
@@ -126,7 +174,7 @@ export async function checkConsumers() {
             try {
               await symlink(source, target, "dir")
             } catch (error) {
-              if (error?.code !== "EEXIST") throw error
+              if (!(error instanceof Error) || !("code" in error) || error.code !== "EEXIST") throw error
             }
           }
         }
@@ -153,6 +201,7 @@ export async function checkConsumers() {
       }).join("\n")
 
       await writeFile(path.join(consumer, "index.ts"), `${source}\n`)
+      /** @type {Array<string>} */
       const contracts = []
 
       const fixtures = sdkFree
@@ -165,7 +214,7 @@ export async function checkConsumers() {
         try {
           content = await readFile(path.join(root, workspace.directory, relative), "utf8")
         } catch (error) {
-          if (error?.code === "ENOENT") continue
+          if (error instanceof Error && "code" in error && error.code === "ENOENT") continue
           throw error
         }
 
