@@ -27,8 +27,6 @@ interface Directory {
 
 const targetOf = (written: Written) => at(written.name, { relativeTo: written.base, followFinalSymlink: false })
 
-const noSpace = () => new VfsError({ code: "NoSpace", operation: "copy" })
-
 const exceeds = (value: number | bigint, limit: ByteSize.ByteSize | undefined) =>
   limit !== undefined && BigInt(value) > ByteSize.toBigInt(limit)
 
@@ -115,16 +113,18 @@ export const copyTree = Effect.fnUntraced(function*(
         })
         : Effect.void
 
-    yield* Effect.addFinalizer((exit) => {
-      const cleanup = completed ? Effect.void : claimed !== undefined
-        ? removeClaimed(caller, destination, claimed, directories)
-        : Effect.forEach([...directories].reverse(), (directory) =>
-          directory.created
-            ? caller.chmod(directory.reference, directory.metadata.mode).pipe(Effect.ignore)
-            : Effect.void, { discard: true })
+    const cleanup = () => {
+      if (completed) return Effect.void
 
-      return cleanup.pipe(Effect.orDie, Effect.ensuring(Scope.close(handles, exit)))
-    })
+      if (claimed !== undefined) return removeClaimed(caller, destination, claimed, directories)
+
+      return Effect.forEach([...directories].reverse(), (directory) =>
+        directory.created
+          ? caller.chmod(directory.reference, directory.metadata.mode).pipe(Effect.ignore)
+          : Effect.void, { discard: true })
+    }
+
+    yield* Effect.addFinalizer((exit) => cleanup().pipe(Effect.orDie, Effect.ensuring(Scope.close(handles, exit))))
 
     const clearExisting = Effect.fnUntraced(function*(target: Vfs.PathTarget) {
       const current = yield* Effect.result(caller.lookup(target))
@@ -146,7 +146,7 @@ export const copyTree = Effect.fnUntraced(function*(
       entries++
 
       if (entries > (limits.maxEntries ?? Number.MAX_SAFE_INTEGER) || exceeds(next.pathBytes, limits.maxPathBytes)) {
-        return yield* noSpace()
+        return yield* new VfsError({ code: "NoSpace", operation: "copy" })
       }
 
       const sourceTarget = at(next.source, { followFinalSymlink: false })
@@ -163,7 +163,7 @@ export const copyTree = Effect.fnUntraced(function*(
           .sort((left, right) => BytePath.byteOrder(right.name, left.name))
 
         if (entries + pending.length + children.length > (limits.maxEntries ?? Number.MAX_SAFE_INTEGER)) {
-          return yield* noSpace()
+          return yield* new VfsError({ code: "NoSpace", operation: "copy" })
         }
 
         const base = yield* Effect.uninterruptible(Effect.gen(function*() {
@@ -180,24 +180,18 @@ export const copyTree = Effect.fnUntraced(function*(
             if (root && !options?.overwrite) claimed = made.success.reference
           }
 
-          const base = yield* Scope.provide(caller.openDirectory(created ? made.success.reference : target), handles)
+          const handle = yield* Scope.provide(caller.openDirectory(created ? made.success.reference : target), handles)
 
-          if (!created) directories.push({ reference: base, metadata, created: false })
+          if (!created) directories.push({ reference: handle, metadata, created: false })
 
-          return base
+          return handle
         }))
 
-        const sourceBytes = yield* BytePath.toBytes(yield* BytePath.fromInput(next.source))
+        const parent = yield* BytePath.fromInput(next.source)
 
         for (const child of children) {
-          const separator = sourceBytes.at(-1) === 0x2f ? 0 : 1
-          const childSource = new Uint8Array(sourceBytes.length + separator + child.name.length)
-          childSource.set(sourceBytes)
-
-          if (separator !== 0) childSource[sourceBytes.length] = 0x2f
-          childSource.set(child.name, sourceBytes.length + separator)
           pending.push({
-            source: yield* BytePath.fromBytes(childSource),
+            source: BytePath.join(parent, child.name),
             destination: { name: yield* BytePath.fromBytes(child.name), base },
             pathBytes: next.pathBytes === 1 ? 1 + child.name.length : next.pathBytes + 1 + child.name.length
           })
@@ -215,11 +209,16 @@ export const copyTree = Effect.fnUntraced(function*(
       }
 
       if (metadata.kind === "file") {
-        if (exceeds(metadata.size, limits.maxFileBytes)) return yield* noSpace()
+        if (exceeds(metadata.size, limits.maxFileBytes)) {
+          return yield* new VfsError({ code: "NoSpace", operation: "copy" })
+        }
+
         const contents = yield* caller.readFile(sourceTarget)
         bytes += BigInt(contents.length)
 
-        if (exceeds(contents.length, limits.maxFileBytes) || exceeds(bytes, limits.maxBytes)) return yield* noSpace()
+        if (exceeds(contents.length, limits.maxFileBytes) || exceeds(bytes, limits.maxBytes)) {
+          return yield* new VfsError({ code: "NoSpace", operation: "copy" })
+        }
 
         const writing = caller.writeFile(target, contents, {
           access: "write",
@@ -242,7 +241,9 @@ export const copyTree = Effect.fnUntraced(function*(
         const link = yield* caller.readLink(sourceTarget)
         bytes += BigInt(link.length)
 
-        if (exceeds(bytes, limits.maxBytes)) return yield* noSpace()
+        if (exceeds(bytes, limits.maxBytes)) {
+          return yield* new VfsError({ code: "NoSpace", operation: "copy" })
+        }
 
         const linkTarget = link.length === 0 ? "" : yield* BytePath.fromBytes(link)
 
