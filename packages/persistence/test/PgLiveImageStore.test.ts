@@ -22,6 +22,7 @@ import {
   Scope,
   Stream
 } from "effect"
+import { SecureRandom } from "effect/crypto/SecureRandom"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import * as Reactivity from "effect/reactivity/Reactivity"
 import * as SqlClient from "effect/sql/SqlClient"
@@ -90,18 +91,20 @@ const fixture = Effect.gen(function*() {
     return corrupted
   })
 
-  const open = Effect.fnUntraced(function*(maxImageBytes = ByteSize.bytes(16), requestedKey = volumeKey) {
-    volumeKeys.add(requestedKey)
-    const scope = yield* Scope.make()
-    yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void))
+  const open = Effect.fnUntraced(
+    function*(maxImageBytes: ByteSize.ByteSize = ByteSize.bytes(16), requestedKey: string = volumeKey) {
+      volumeKeys.add(requestedKey)
+      const scope = yield* Scope.make()
+      yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void))
 
-    const context = yield* Layer.buildWithScope(
-      configured({ key: requestedKey, maxImageBytes }, { url: Redacted.make(proxy.url), ssl: false }),
-      scope
-    )
+      const context = yield* Layer.buildWithScope(
+        configured({ key: requestedKey, maxImageBytes }, { url: Redacted.make(proxy.url), ssl: false }),
+        scope
+      )
 
-    return { store: Context.get(context, LiveVolume.LiveImageStore), close: Scope.close(scope, Exit.void) }
-  })
+      return { store: Context.get(context, LiveVolume.LiveImageStore), close: Scope.close(scope, Exit.void) }
+    }
+  )
 
   const result = {
     hooks,
@@ -189,16 +192,27 @@ describe.skipIf(url === undefined)("PostgreSQL integration", () => {
     if (ca !== undefined) {
       it.effect("opens a private session with verified TLS", () =>
         Effect.gen(function*() {
+          const applicationName = `vfs-tls-${yield* (yield* SecureRandom).uuidV4()}`
           const scope = yield* Scope.make()
           yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void))
           yield* Layer.buildWithScope(
             configured({ key: "tls", maxImageBytes: ByteSize.bytes(16) }, {
               url: connection.url,
+              applicationName,
               ssl: { ca },
               connectTimeout: "5 seconds"
             }),
             scope
           )
+
+          const admin = yield* makeClient(connection).pipe(Effect.provide(Reactivity.layer))
+
+          const sessions = yield* admin.unsafe(
+            "SELECT ssl FROM pg_catalog.pg_stat_ssl JOIN pg_catalog.pg_stat_activity USING (pid) WHERE application_name = $1",
+            [applicationName]
+          )
+
+          assert.deepStrictEqual(sessions, [{ ssl: true }])
         }))
       it.effect("refuses an untrusted TLS certificate", () =>
         Effect.gen(function*() {
