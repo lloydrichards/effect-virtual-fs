@@ -1,22 +1,35 @@
+/// <reference types="node" />
+
 // Qualify regeneration in a temporary package so failure probes cannot modify the working port.
 /* eslint-disable effecttsgo/node-builtin-import */
 import { strict as assert } from "node:assert"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { parseManifest, parseSnapshot } from "./snapshot.mjs"
 
 const root = fileURLToPath(new URL("../", import.meta.url))
 
-const temporary = await mkdtemp(join(tmpdir(), "effect-preview-sync-"))
+// Keep the copied scripts below the package so they resolve its installed dependencies.
+const temporary = await mkdtemp(join(root, ".sync-"))
 
 try {
   await mkdir(join(temporary, "scripts"))
-  await cp(join(root, "scripts/sync.mjs"), join(temporary, "scripts/sync.mjs"))
-  await cp(join(root, "upstream"), join(temporary, "upstream"), { recursive: true })
 
+  for (const file of ["sync.mjs", "snapshot.mjs"]) {
+    await copyFile(join(root, "scripts", file), join(temporary, "scripts", file))
+  }
+
+  // Mutate independent files even when the source snapshot directory is a symlink.
+  await mkdir(join(temporary, "upstream"))
+
+  for (const file of ["files.json", "manifest.json"]) {
+    await copyFile(join(root, "upstream", file), join(temporary, "upstream", file))
+  }
+
+  /** @param {...string} args */
   const run = (...args) =>
     spawnSync(process.execPath, [join(temporary, "scripts/sync.mjs"), ...args], { encoding: "utf8" })
 
@@ -47,8 +60,16 @@ try {
 
   const snapshotPath = join(temporary, "upstream/files.json")
   const manifestPath = join(temporary, "upstream/manifest.json")
-  const snapshot = JSON.parse(await readFile(snapshotPath, "utf8"))
-  const manifest = JSON.parse(await readFile(manifestPath, "utf8"))
+  const snapshot = parseSnapshot(await readFile(snapshotPath, "utf8"))
+  const manifest = parseManifest(await readFile(manifestPath, "utf8"))
+  assert.throws(
+    () => parseSnapshot(JSON.stringify({ ...snapshot, files: [{ filename: "src/Schema.ts", patch: null }] })),
+    /Invalid upstream snapshot/
+  )
+  assert.throws(
+    () => parseManifest(JSON.stringify({ ...manifest, files: { "src/Schema.ts": null } })),
+    /Invalid upstream manifest/
+  )
   await writeFile(
     manifestPath,
     JSON.stringify({
@@ -86,6 +107,7 @@ try {
   for (const { path, anchor, replacement, adaptation, matches } of cases) {
     const changed = structuredClone(snapshot)
     const file = changed.files.find(({ filename }) => filename === `packages/effect/${path}`)
+    assert.ok(file, `Fixture is missing in ${path}`)
     assert.ok(file.patch.includes(anchor), `Fixture anchor is missing in ${path}`)
     file.patch = file.patch.replace(anchor, replacement)
     const files = { ...manifest.files, [path]: createHash("sha256").update(file.patch).digest("hex") }
@@ -96,7 +118,7 @@ try {
     assert.notEqual(result.status, 0, `Regeneration must fail for ${path}: ${adaptation}`)
 
     const diagnostic = result.stderr.split("\n").find((line) => /^error:/i.test(line) && line.includes(path))
-    assert.ok(diagnostic?.includes(adaptation), result.stderr)
+    assert.ok(diagnostic && diagnostic.includes(adaptation), result.stderr)
     assert.match(diagnostic.slice(diagnostic.indexOf(adaptation) + adaptation.length), new RegExp(`\\b${matches}\\b`))
   }
 
