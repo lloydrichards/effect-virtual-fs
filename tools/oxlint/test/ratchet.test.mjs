@@ -6,6 +6,26 @@ import path from "node:path"
 import { root } from "../../checks/repository.mjs"
 import { parseDiff } from "../anti-slop/modes/changed.ts"
 import { rollout } from "../ratchet.ts"
+import { parseReport } from "./root-fixtures.mjs"
+
+test("only unused suppression diagnostics may omit the rule code", () => {
+  const diagnostic = { filename: "packages/core/src/scope.ts", severity: "error", message: "broken rule report" }
+  const coded = { ...diagnostic, code: "typescript(no-unsafe-call)" }
+  const unused = { ...diagnostic, message: "Unused oxlint-disable directive (no problems were reported)." }
+
+  const partial = {
+    ...diagnostic,
+    message: "Unused oxlint-disable directive (no problems were reported from eslint/no-console)."
+  }
+
+  const valid = { number_of_files: 1, diagnostics: [coded, unused, partial] }
+  expect(parseReport(JSON.stringify(valid))).toEqual(valid)
+
+  for (const invalid of [diagnostic, { ...diagnostic, code: " " }]) {
+    const report = { number_of_files: 1, diagnostics: [coded, invalid] }
+    expect(() => parseReport(JSON.stringify(report))).toThrow("Missing Oxlint rule code")
+  }
+})
 
 test("native checks promote by area and only wrapped rules receive changed mode", () => {
   const native = "typescript/no-explicit-any"
@@ -54,7 +74,12 @@ test("root and workspace config promotions never cover nested sources", () => {
     ], { cwd })
 
     expect(result.exitCode).toBe(1)
-    const { diagnostics } = JSON.parse(result.stdout.toString())
+    const { diagnostics, number_of_files } = parseReport(result.stdout.toString())
+    expect(number_of_files).toBe(paths.length)
+
+    for (const diagnostic of diagnostics) {
+      expect(diagnostic).toMatchObject({ code: "typescript(no-explicit-any)", severity: "error" })
+    }
 
     expect(diagnostics.map(({ filename }) => filename).sort()).toEqual([paths[0], paths[1], paths[3]])
   } finally {
@@ -69,11 +94,17 @@ test("deletions cover both neighbors and added text cannot replace a quoted file
 
 test("stacked lint includes committed, pending and new files and keeps clean areas fully enforced", () => {
   const cwd = mkdtempSync(path.join(tmpdir(), "vfs-ratchet-"))
+  /** @param {...string} args */
   const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim()
+  /**
+   * @param {string} file
+   * @param {string} text
+   */
   const put = (file, text) => writeFileSync(path.join(cwd, file), text)
   const rule = "anti-slop/no-chained-type-assertions"
   const error = "const v = item as unknown as Result\n"
 
+  /** @param {string} base */
   const lint = (base, mode = "") => {
     const result = Bun.spawnSync([
       path.join(root, "node_modules/.bin/oxlint"),
@@ -89,10 +120,15 @@ test("stacked lint includes committed, pending and new files and keeps clean are
 
     expect(result.exitCode).toBe(1)
 
-    return JSON.parse(result.stdout.toString()).diagnostics.map(({ filename }) => path.basename(filename)).sort((
-      a,
-      b
-    ) => a.localeCompare(b))
+    const { diagnostics, number_of_files } = parseReport(result.stdout.toString())
+    // The changed-line policy filters diagnostics but all six files must participate.
+    expect(number_of_files).toBe(6)
+
+    for (const diagnostic of diagnostics) {
+      expect(diagnostic).toMatchObject({ code: "anti-slop(no-chained-type-assertions)", severity: "error" })
+    }
+
+    return diagnostics.map(({ filename }) => path.basename(filename)).sort((a, b) => a.localeCompare(b))
   }
 
   try {

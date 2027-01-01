@@ -17,6 +17,10 @@ const oxlint = path.join(root, "node_modules/.bin/oxlint")
 
 const plugins = new Set(policy.jsPlugins.map(({ name }) => name))
 
+/**
+ * @param {import("oxlint").OxlintConfig} config
+ * @returns {string[]}
+ */
 function customRules(config) {
   return [
     ...(config.extends ?? []).flatMap(customRules),
@@ -72,7 +76,9 @@ try {
   const configPath = path.join(directory, "oxlint.json")
   await mkdir(path.join(directory, "src"))
 
-  for (const [rule, { filename = "case.ts", ...cases }] of Object.entries(ruleCases)) {
+  for (const [rule, entry] of Object.entries(ruleCases)) {
+    const { filename, ...cases } = { filename: "case.ts", ...entry }
+
     const config = {
       jsPlugins: policy.jsPlugins.filter((plugin) => rule.startsWith(plugin.name + "/")).map((plugin) => ({
         ...plugin,
@@ -93,7 +99,7 @@ try {
 
       for (const [index, fixture] of sources.entries()) {
         const source = typeof fixture === "string" ? fixture : fixture.source
-        const filePath = path.join(directory, fixture.filename ?? filename)
+        const filePath = path.join(directory, typeof fixture === "string" ? filename : fixture.filename ?? filename)
         await writeFile(filePath, source + "\n")
 
         const result = Bun.spawnSync([
