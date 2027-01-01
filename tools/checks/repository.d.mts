@@ -13,12 +13,10 @@ export interface RepositoryPolicy {
   readonly allowedDependencies: ReadonlyArray<string>
 }
 
-export type ExportTarget = string | null | ReadonlyArray<ExportTarget> | { readonly [condition: string]: ExportTarget }
-
 export interface WorkspaceManifest {
   readonly name: string
   readonly private?: boolean
-  readonly exports?: ExportTarget
+  readonly exports?: unknown
   readonly scripts?: Readonly<Record<string, string>>
   readonly dependencies?: Readonly<Record<string, string>>
   readonly devDependencies?: Readonly<Record<string, string>>

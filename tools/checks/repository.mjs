@@ -151,9 +151,11 @@ export async function discoverWorkspaces(directory = root, registry = policies) 
 
   const strings = Schema.optionalKey(Schema.Record(Schema.String, Schema.String))
 
+  const name = Schema.String.check(Schema.isPattern(/\S/))
+
   // Preserve the original object. publicEntries checks the full exports map, including extra conditions.
   const isWorkspaceManifest = Schema.is(Schema.Struct({
-    name: Schema.String,
+    name,
     private: Schema.optionalKey(Schema.Boolean),
     scripts: strings,
     dependencies: strings,
@@ -179,7 +181,7 @@ export async function discoverWorkspaces(directory = root, registry = policies) 
       const manifest = await readManifest(path.join(directory, workspace, "package.json"))
 
       if (!isWorkspaceManifest(manifest)) {
-        if (!Schema.is(Schema.Struct({ name: Schema.String }))(manifest)) {
+        if (!Schema.is(Schema.Struct({ name }))(manifest)) {
           throw new Error(workspace + ": missing workspace package name")
         }
 
@@ -201,7 +203,10 @@ export function publicEntries(workspace) {
     throw new Error(`${workspace.directory}: unsupported exports map; use explicit typed subpaths`)
   }
 
-  return Object.entries(entries).flatMap(([subpath, target]) => {
+  /** @type {Array<[string, unknown]>} */
+  const targets = Object.entries(entries)
+
+  return targets.flatMap(([subpath, target]) => {
     if (target === null) return []
 
     if (subpath === "./package.json" && target === "./package.json") return []

@@ -9,7 +9,11 @@ import { discoverWorkspaces, publicEntries } from "./repository.mjs"
 
 const root = fileURLToPath(new URL("../../", import.meta.url))
 
-/** @import { DiscoveredWorkspace } from "./repository.mjs" */
+/** @import { RepositoryPolicy, WorkspaceManifest } from "./repository.mjs" */
+
+/** @typedef {Pick<RepositoryPolicy, "allowedDependencies"> & { sourceDirectories?: ReadonlyArray<string> }} GraphPolicy */
+/** @typedef {{ manifest: WorkspaceManifest, policy?: GraphPolicy }} Importer */
+/** @typedef {Importer & { directory: string }} GraphWorkspace */
 
 /**
  * Capture imports with their runtime meaning, including mixed import/export lists.
@@ -90,8 +94,8 @@ export function cycles(graph) {
 }
 
 /**
- * @param {DiscoveredWorkspace} workspace
- * @param {DiscoveredWorkspace | undefined} target
+ * @param {Importer} workspace
+ * @param {Pick<Importer, "manifest"> | undefined} target
  * @param {string} specifier
  */
 export function forbiddenImport(workspace, target, specifier) {
@@ -151,17 +155,17 @@ async function sources(directory, repositoryRoot) {
   return result
 }
 
-/** @param {{directory?: string, workspaces?: ReadonlyArray<DiscoveredWorkspace>, quiet?: boolean}} options */
+/** @param {{directory?: string, workspaces?: ReadonlyArray<GraphWorkspace>, quiet?: boolean}} options */
 export async function checkBoundaries({ directory = root, workspaces, quiet = false } = {}) {
   workspaces ??= await discoverWorkspaces(directory)
   const byName = new Map(workspaces.map((workspace) => [workspace.manifest.name, workspace]))
-  /** @type {Map<string, DiscoveredWorkspace>} */
+  /** @type {Map<string, GraphWorkspace>} */
   const files = new Map()
 
   for (const workspace of workspaces) {
     if (!workspace.policy) throw new Error(workspace.directory + ": missing repository validation policy")
 
-    const directories = "sourceDirectories" in workspace.policy ? workspace.policy.sourceDirectories : undefined
+    const directories = workspace.policy.sourceDirectories
 
     if (directories != null && (!Array.isArray(directories) || !directories.every((dir) => typeof dir === "string"))) {
       throw new Error(workspace.directory + ": invalid source directory list")
