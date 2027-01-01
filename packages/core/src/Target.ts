@@ -101,17 +101,15 @@ export type NameInput = string | Uint8Array
  * @since 0.6.0
  */
 export const Name: Schema.Uint8Array = Schema.Uint8Array.check(
-  Schema.makeFilter((bytes) =>
-    bytes.length === 0
-      ? "must not be empty"
-      : bytes.length > 255
-      ? "must be at most 255 bytes"
-      : bytes.includes(0)
-      ? "must not contain NUL"
-      : bytes.includes(0x2f)
-      ? "must not contain a slash"
-      : undefined
-  )
+  Schema.makeFilter((bytes) => {
+    if (bytes.length === 0) return "must not be empty"
+
+    if (bytes.length > 255) return "must be at most 255 bytes"
+
+    if (bytes.includes(0)) return "must not contain NUL"
+
+    return bytes.includes(0x2f) ? "must not contain a slash" : undefined
+  })
 )
 
 /**

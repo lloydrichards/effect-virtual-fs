@@ -26,15 +26,15 @@ export namespace Errors {
   // Omit invalid paths rather than attach a BytePath that breaks its invariant.
   /** @internal */
   export const errorPath = (input: PathInput): BytePath | undefined => {
-    const bytes = Predicate.isString(input)
-      ? encoder.encode(input)
-      : BytePathStorage.isBytePath(input)
-      ? BytePathStorage.getBytes(input)
-      : undefined
+    if (!Predicate.isString(input)) {
+      const bytes = BytePathStorage.getBytes(input)
 
-    if (bytes === undefined || !BytePathStorage.isPathBytes(bytes)) return undefined
+      return bytes !== undefined && BytePathStorage.isPathBytes(bytes) ? input : undefined
+    }
 
-    return BytePathStorage.isBytePath(input) ? input : BytePathStorage.make(bytes)
+    const bytes = encoder.encode(input)
+
+    return BytePathStorage.isPathBytes(bytes) ? BytePathStorage.make(bytes) : undefined
   }
 
   const configurationField = (issue: SchemaIssue.Issue): string => {
@@ -226,10 +226,15 @@ export namespace Paths {
   const UTF8_ENCODER = new TextEncoder()
 
   /** @internal */
-  export const inputBytes = (input: PathInput): Result.Result<Uint8Array, "InvalidPathEncoding" | "InvalidArgument"> =>
-    Predicate.isString(input)
-      ? isWellFormed(input) ? Result.succeed(UTF8_ENCODER.encode(input)) : Result.fail("InvalidPathEncoding")
-      : Result.fromNullishOr(BytePathStorage.getBytes(input), () => "InvalidArgument" as const)
+  export const inputBytes = (
+    input: PathInput
+  ): Result.Result<Uint8Array, "InvalidPathEncoding" | "InvalidArgument"> => {
+    if (!Predicate.isString(input)) {
+      return Result.fromNullishOr(BytePathStorage.getBytes(input), () => "InvalidArgument" as const)
+    }
+
+    return isWellFormed(input) ? Result.succeed(UTF8_ENCODER.encode(input)) : Result.fail("InvalidPathEncoding")
+  }
 
   /** @internal */
   export const validatePath = (
