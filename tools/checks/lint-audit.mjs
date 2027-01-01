@@ -1,3 +1,6 @@
+/// <reference types="bun" />
+
+import * as Schema from "effect/Schema"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
@@ -6,39 +9,66 @@ import config from "../../oxlint.config.ts"
 import coverage from "../oxlint/coverage.json" with { type: "json" }
 import { lintAreas, root } from "./repository.mjs"
 
-const matchers = Object.entries(lintAreas).map((
-  [area, patterns]
-) => [area, patterns.map((pattern) => new Bun.Glob(pattern))])
+const matchers = Object.entries(lintAreas).map(([area, patterns]) => ({
+  area,
+  patterns: patterns.map((pattern) => new Bun.Glob(pattern))
+}))
 
+/** @param {string} file */
 export function owner(file) {
-  const matches = matchers.filter(([, patterns]) => patterns.some((pattern) => pattern.match(file)))
+  const matches = matchers.filter(({ patterns }) => patterns.some((pattern) => pattern.match(file)))
 
   if (matches.length !== 1) throw new Error("Expected one lint area for " + file)
 
-  return matches[0][0]
+  return matches[0].area
 }
 
+const isReport = Schema.is(Schema.Struct({
+  number_of_files: Schema.Int,
+  diagnostics: Schema.Array(Schema.Unknown)
+}))
+
+const isDiagnostic = Schema.is(Schema.Struct({
+  filename: Schema.String,
+  code: Schema.String,
+  message: Schema.String,
+  labels: Schema.NonEmptyArray(Schema.Struct({ span: Schema.Struct({ line: Schema.Int, column: Schema.Int }) }))
+}))
+
+/**
+ * @param {{stdout: string | Buffer, exitCode: number | null}} result
+ * @param {ReadonlyMap<string, string>} files
+ * @param {ReadonlyArray<string>} rules
+ */
 export function findings(result, files, rules) {
-  const { number_of_files, diagnostics } = JSON.parse(result.stdout.toString())
+  /** @type {unknown} */
+  const report = JSON.parse(result.stdout.toString())
 
   if (
-    !files.size || number_of_files !== files.size || !Array.isArray(diagnostics) ||
-    result.exitCode !== (diagnostics.length ? 1 : 0)
+    !files.size || !isReport(report) || report.number_of_files !== files.size ||
+    result.exitCode !== (report.diagnostics.length ? 1 : 0)
   ) throw new Error("Incomplete Oxlint report")
 
-  return diagnostics.map(({ filename, code, message, labels }) => {
-    const rule = code?.replace(/^([^()]+)\(([^()]+)\)$/, "$1/$2")
-    const span = labels?.[0]?.span
+  return report.diagnostics.map((diagnostic) => {
+    if (!isDiagnostic(diagnostic)) throw new Error("Unexpected Oxlint diagnostic " + JSON.stringify(diagnostic))
 
-    if (
-      !files.has(filename) || !rules.includes(rule) || typeof message !== "string" ||
-      !Number.isInteger(span?.line) || !Number.isInteger(span.column)
-    ) throw new Error("Unexpected Oxlint diagnostic " + JSON.stringify({ filename, code, message }))
+    const { filename, code, message, labels } = diagnostic
+    const area = files.get(filename)
+    const rule = code.replace(/^([^()]+)\(([^()]+)\)$/, "$1/$2")
+    const span = labels[0].span
 
-    return { rule, filename, area: files.get(filename), line: span.line, column: span.column, message }
+    if (area === undefined || !rules.includes(rule)) {
+      throw new Error("Unexpected Oxlint diagnostic " + JSON.stringify({ filename, code, message }))
+    }
+
+    return { rule, filename, area, line: span.line, column: span.column, message }
   })
 }
 
+/**
+ * @param {ReadonlyMap<string, string>} files
+ * @param {ReadonlyArray<string>} rules
+ */
 async function scan(files, rules) {
   const directory = await mkdtemp(path.join(tmpdir(), "vfs-audit-"))
 
@@ -95,6 +125,7 @@ if (import.meta.main) {
   const result = Bun.spawnSync(["git", "ls-files", "-co", "--exclude-standard", "-z"], { cwd: root })
 
   if (!result.success) throw new Error(result.stderr.toString())
+  /** @type {Map<string, string>} */
   const files = new Map()
 
   for (const file of result.stdout.toString().split("\0")) {

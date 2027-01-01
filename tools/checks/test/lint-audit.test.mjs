@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test"
+import * as Schema from "effect/Schema"
+import { strict as assert } from "node:assert"
 import { findings, owner } from "../lint-audit.mjs"
 
 test("workspace ownership distinguishes source, tests, benchmarks and generator scripts", () => {
@@ -13,6 +15,10 @@ test("workspace ownership distinguishes source, tests, benchmarks and generator 
 test("invalid and partial reports cannot promote a rule", () => {
   const files = new Map([["one.ts", "core"]])
 
+  /**
+   * @param {number} number_of_files
+   * @param {unknown[]} diagnostics
+   */
   const parse = (number_of_files, diagnostics, exitCode = 0) =>
     findings({ exitCode, stdout: JSON.stringify({ number_of_files, diagnostics }) }, files, ["test/rule"])
 
@@ -24,10 +30,21 @@ test("invalid and partial reports cannot promote a rule", () => {
 })
 
 test("the full inventory reports zero counts alongside findings and rejects unknown filters", () => {
+  /** @param {...string} args */
   const run = (...args) => Bun.spawnSync(["bun", "tools/checks/lint-audit.mjs", "--json", ...args])
   const result = run("--area", "nfs")
   expect(result.exitCode).toBe(0)
+  /** @type {unknown} */
   const report = JSON.parse(result.stdout.toString())
+
+  const isReport = Schema.is(Schema.Struct({
+    files: Schema.Int,
+    counts: Schema.Struct({ "anti-slop/no-widen-then-assert": Schema.Struct({ nfs: Schema.Int }) }),
+    total: Schema.Int,
+    findings: Schema.Array(Schema.Unknown)
+  }))
+
+  assert(isReport(report), "Malformed lint inventory report")
   expect(report.files).toBeGreaterThan(0)
   expect(report.counts["anti-slop/no-widen-then-assert"].nfs).toBe(0)
   expect(report.total).toBe(report.findings.length)
