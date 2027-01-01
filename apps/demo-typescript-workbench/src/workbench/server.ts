@@ -81,11 +81,13 @@ const program = Effect.gen(function*() {
     Layer.provide(guard)
   )
 
-  yield* Effect.log(`TypeScript workbench · ${origin}`)
-
-  return yield* Layer.launch(
+  yield* Layer.build(
     HttpRouter.serve(api).pipe(Layer.provide(NodeHttpServer.layer(createServer, { port: apiPort, host: "127.0.0.1" })))
   )
+  yield* Effect.log(`TypeScript workbench · ${origin}`)
+  process.send?.("ready")
+
+  return yield* Effect.never
 })
 
 NodeRuntime.runMain(Effect.scoped(program))

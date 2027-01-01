@@ -35,7 +35,7 @@
   "ai-guard/no-tautological-assertion": "all",
   "ai-guard/no-assertionless-test": "audit",
   "landmines/no-flake-masking": "all",
-  "landmines/no-fixed-sleep": "audit",
+  "landmines/no-fixed-sleep": "all",
   "landmines/no-unsignaled-poll": "all",
   "landmines/review-timeout": "audit"
 }
