@@ -793,21 +793,30 @@ describe("line encoding", () => {
 
   // This memory-bound test uses the same Bun runtime as the rest of the test suite.
   const BUN_JSC: string = "bun:jsc"
+
   const NODE_PROCESS: string = "node:process"
 
-  interface Usage {
-    readonly memoryUsage: () => { readonly heapUsed: number; readonly external: number }
-  }
+  const RuntimeFunction = Schema.declare<() => typeof Schema.Unknown.Type>(
+    (value): value is () => typeof Schema.Unknown.Type => Predicate.isFunction(value)
+  )
+
+  const isUsage = Schema.is(Schema.Struct({ heapUsed: Schema.Finite, external: Schema.Finite }))
 
   // A forced collection, and the bytes the heap and its array buffers hold.
   const bunHeap = Effect.gen(function*() {
-    const jsc: { readonly fullGC: () => void } = yield* Effect.promise(() => import(BUN_JSC))
-    const process: Usage = yield* Effect.promise(() => import(NODE_PROCESS))
+    const { fullGC } = yield* Schema.decodeUnknownEffect(Schema.Struct({ fullGC: RuntimeFunction }))(
+      yield* Effect.promise(() => import(BUN_JSC))
+    )
+
+    const { memoryUsage } = yield* Schema.decodeUnknownEffect(Schema.Struct({ memoryUsage: RuntimeFunction }))(
+      yield* Effect.promise(() => import(NODE_PROCESS))
+    )
 
     return {
-      gc: jsc.fullGC,
+      gc: fullGC,
       memory: () => {
-        const usage = process.memoryUsage()
+        const usage = memoryUsage()
+        assert(isUsage(usage))
 
         return usage.heapUsed + usage.external
       }
