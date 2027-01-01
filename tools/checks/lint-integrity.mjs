@@ -77,10 +77,18 @@ const inputs = ["include", "files", "references"]
 function compiler(config, required, exceptions) {
   const options = config.compilerOptions ?? {}
 
-  for (const [key, value] of Object.entries(options)) {
-    if (strict.has(key)) (value ? required : exceptions).add(key)
+  /** @type {Array<[string, unknown]>} */
+  const flags = Object.entries(options)
 
-    if (["noCheck", "skipLibCheck"].includes(key)) (value ? exceptions : required).add(key)
+  for (const [key, value] of flags) {
+    const enablesCheck = strict.has(key)
+
+    if (!enablesCheck && key !== "noCheck" && key !== "skipLibCheck") continue
+
+    if (typeof value !== "boolean") throw new Error("Expected a boolean for " + key)
+
+    if (value === enablesCheck) required.add(key)
+    else exceptions.add(key)
   }
 
   if (!config.include && !config.files) required.add("implicit project inputs")
@@ -359,8 +367,18 @@ function policy(file, source, promoted = {}) {
  * @param {Readonly<Record<string, unknown>>} promoted
  */
 export function regressions(file, before, after, promoted = {}) {
-  const base = policy(file, before)
-  const head = policy(file, after, promoted)
+  /** @param {"base" | "head"} revision */
+  function readPolicy(revision) {
+    try {
+      return revision === "base" ? policy(file, before) : policy(file, after, promoted)
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause)
+      throw new Error(`${file} (${revision}): ${message}`, { cause })
+    }
+  }
+
+  const base = readPolicy("base")
+  const head = readPolicy("head")
   const issues = []
 
   for (const item of base.required) {

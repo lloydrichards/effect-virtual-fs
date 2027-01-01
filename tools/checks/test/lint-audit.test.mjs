@@ -27,6 +27,15 @@ test("invalid and partial reports cannot promote a rule", () => {
   expect(() => parse(1, [], 1)).toThrow()
   expect(() => parse(1, [], 2)).toThrow()
   expect(() => parse(1, [{}], 1)).toThrow()
+
+  const diagnostic = { filename: "one.ts", code: "test(rule)", message: "example" }
+  const first = { span: { line: 1, column: 2 } }
+  const second = { span: { line: 3, column: 4 } }
+  expect(parse(1, [{ ...diagnostic, labels: [first, second] }], 1)).toEqual([
+    { filename: "one.ts", rule: "test/rule", area: "core", line: 1, column: 2, message: "example" }
+  ])
+  const malformed = { span: { line: "3", column: 4 } }
+  expect(() => parse(1, [{ ...diagnostic, labels: [first, malformed] }], 1)).toThrow("Unexpected Oxlint diagnostic")
 })
 
 test("the full inventory reports zero counts alongside findings and rejects unknown filters", () => {

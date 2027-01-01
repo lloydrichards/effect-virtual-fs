@@ -115,6 +115,16 @@ test("compiler policy, project inputs and validation commands retain their owner
     .toHaveLength(1)
 })
 
+test("tracked compiler flags must be booleans on both sides of a comparison", () => {
+  for (const key of ["strict", "checkJs", "skipLibCheck", "noCheck"]) {
+    const valid = { compilerOptions: { [key]: true } }
+    const invalid = { compilerOptions: { [key]: "false" } }
+    const file = "packages/node/tsconfig.json"
+    expect(() => json(file, valid, invalid)).toThrow(file + " (head): Expected a boolean for " + key)
+    expect(() => json(file, invalid, valid)).toThrow(file + " (base): Expected a boolean for " + key)
+  }
+})
+
 test("only newly unexplained suppressions fail and fixture strings are inert", () => {
   /** @param {string} text */
   const check = (text, before = "") => regressions("example.ts", before, text)
