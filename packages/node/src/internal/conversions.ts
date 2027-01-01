@@ -135,6 +135,12 @@ export const ownerOf = (uid: number, gid: number, syscall: string): OwnerUpdate 
   return gid === -1 ? user : { ...user, gid: integer(gid, syscall) }
 }
 
+const openAccess = (access: number): OpenOptions["access"] => {
+  if (access === constants.O_RDONLY) return "read"
+
+  return access === constants.O_WRONLY ? "write" : "readWrite"
+}
+
 export const flagsOf = (flags: string | number, mode: number, path: string) => {
   const bits = Predicate.isString(flags) ? stringFlags.get(flags) : flags
 
@@ -151,9 +157,11 @@ export const flagsOf = (flags: string | number, mode: number, path: string) => {
 
   if (!writable && (truncate || append)) throw new NodeError("EINVAL", "open", path)
 
+  const creation = (bits & constants.O_EXCL) !== 0 ? "exclusive" : "ifMissing"
+
   const options: OpenOptions = {
-    access: access === constants.O_RDONLY ? "read" : access === constants.O_WRONLY ? "write" : "readWrite",
-    create: create ? (bits & constants.O_EXCL) !== 0 ? "exclusive" : "ifMissing" : "never",
+    access: openAccess(access),
+    create: create ? creation : "never",
     truncate,
     append
   }
@@ -207,23 +215,22 @@ export const dataOf = (data: string | Uint8Array, options?: EncodingOptions): Bu
   return Buffer.from(data)
 }
 
-export const timesOf = (atime: number | string | Date, mtime: number | string | Date): Times => {
-  const nanos = (value: number | string | Date): bigint => {
-    const seconds = value instanceof Date ? value.getTime() / 1000 : Predicate.isString(value) ? Number(value) : value
+const nanos = (value: number | string | Date): bigint => {
+  const time = value instanceof Date ? value.getTime() / 1000 : value
+  const seconds = Predicate.isString(time) ? Number(time) : time
 
-    if (!Number.isFinite(seconds)) throw new NodeError("EINVAL", "utimes")
+  if (!Number.isFinite(seconds)) throw new NodeError("EINVAL", "utimes")
 
-    // Node treats negative numbers as now, but preserves explicit Date and string values.
-    if (Predicate.isNumber(value) && value < 0) return BigInt(Date.now()) * 1_000_000n
+  // Node treats negative numbers as now, but preserves explicit Date and string values.
+  if (Predicate.isNumber(value) && value < 0) return BigInt(Date.now()) * 1_000_000n
 
-    return BigInt(Math.trunc(seconds * 1e9))
-  }
-
-  return {
-    access: { kind: "value", nanoseconds: nanos(atime) },
-    modification: { kind: "value", nanoseconds: nanos(mtime) }
-  }
+  return BigInt(Math.trunc(seconds * 1e9))
 }
+
+export const timesOf = (atime: number | string | Date, mtime: number | string | Date): Times => ({
+  access: { kind: "value", nanoseconds: nanos(atime) },
+  modification: { kind: "value", nanoseconds: nanos(mtime) }
+})
 
 // Node 26 exposes Temporal; keep the declaration local until the configured TS lib includes it.
 interface NativeInstant {
