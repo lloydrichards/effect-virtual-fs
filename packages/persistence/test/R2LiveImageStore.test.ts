@@ -127,20 +127,22 @@ const makeS3Fixture = Effect.fnUntraced(function*() {
 
   const transport = R2LiveImageStore.fromS3(sdk, "bucket")
 
-  const open = Effect.fnUntraced(function*(key = "main", maxImageBytes = ByteSize.kibibytes(64)) {
-    const scope = yield* Scope.make()
-    const close = Scope.close(scope, Exit.void)
-    yield* Effect.addFinalizer(() => close)
+  const open = Effect.fnUntraced(
+    function*(key: string = "main", maxImageBytes: ByteSize.ByteSize = ByteSize.kibibytes(64)) {
+      const scope = yield* Scope.make()
+      const close = Scope.close(scope, Exit.void)
+      yield* Effect.addFinalizer(() => close)
 
-    const context = yield* Layer.buildWithScope(
-      R2LiveImageStore.layer({ key, maxImageBytes }).pipe(
-        Layer.provide(Layer.succeed(R2LiveImageStore.Client, transport))
-      ),
-      scope
-    )
+      const context = yield* Layer.buildWithScope(
+        R2LiveImageStore.layer({ key, maxImageBytes }).pipe(
+          Layer.provide(Layer.succeed(R2LiveImageStore.Client, transport))
+        ),
+        scope
+      )
 
-    return { store: Context.get(context, LiveVolume.LiveImageStore), close }
-  })
+      return { store: Context.get(context, LiveVolume.LiveImageStore), close }
+    }
+  )
 
   const holdWrite = (appliedBeforeRelease = false) => {
     const entered = promiseGate<void>()
