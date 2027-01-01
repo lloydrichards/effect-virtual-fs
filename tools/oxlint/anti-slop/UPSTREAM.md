@@ -77,7 +77,11 @@ and [Landmines 0.1.0](https://github.com/interfere-inc/landmines/tree/92084b1287
 Each vendor directory includes its MIT license. The test-code-in-source check comes from the K-Mistele revision above.
 
 The assertion matcher recognizes Effect test methods, @effect/vitest imports and returned or awaited Vitest browser commands.
-Success of a yielded operation can be the observable assertion, so assertionless tests remain review candidates.
+For local `Effect.fnUntraced` helpers returned or yielded by Effect tests, the matcher checks the generator
+for assertions through nested helpers, scoped effects and yielded `Effect.gen` and `Effect.sync` callbacks.
+It distinguishes a helper executed by `Effect.suspend` from a lazy value returned by `Effect.sync` and
+checks local bindings before crediting imported assertion aliases.
+Tests need an explicit observable outcome even when a failed operation would already fail the test.
 The retry check runs independently of timeout review. Timed polling and slow integration probes need individual review.
 The assertion audit skips discarded lazy Effect constructors. Constant folding treats throwing arithmetic as unknown.
 Assertion identity comparisons preserve whitespace inside string keys.

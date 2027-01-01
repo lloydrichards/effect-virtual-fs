@@ -33,7 +33,7 @@
   "ai-guard/no-test-env-branch": "all",
   "ai-guard/no-silent-fallback": "all",
   "ai-guard/no-tautological-assertion": "all",
-  "ai-guard/no-assertionless-test": "audit",
+  "ai-guard/no-assertionless-test": "all",
   "landmines/no-flake-masking": "all",
   "landmines/no-fixed-sleep": "all",
   "landmines/no-unsignaled-poll": "all",
