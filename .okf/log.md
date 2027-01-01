@@ -2,6 +2,7 @@
 
 ## 2027-01-01
 
+- Enforce [all five unsafe value checks](decisions/repository-validation.md) across the full lint scope.
 - Extend [type safety and test checks](decisions/repository-validation.md) beyond library source and document the remaining audit areas.
 
 ## 2026-12-29

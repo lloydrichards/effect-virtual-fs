@@ -46,14 +46,21 @@ export const first = (items: ReadonlyArray<string>) => items[0]!
     "Non-null assertions must fail in public and internal source, tests and applications"
   )
 
-  const unsafeFiles = [applicationFile, testFile, "packages/nfs/benchmarks/fixture.ts", "apps/docs/scripts/fixture.ts"]
-    .sort()
+  const unsafeFiles = [
+    applicationFile,
+    testFile,
+    "packages/nfs/benchmarks/fixture.ts",
+    "apps/docs/scripts/fixture.ts",
+    "packages/node/test/fixture.test.ts",
+    "packages/node/mounted/probe.mjs",
+    "packages/effect-preview/scripts/fixture.mjs",
+    "tools/checks/fixture.mjs",
+    "scripts/capacity/fixture.mjs"
+  ].sort()
 
-  const unsafeSource = `declare function read(id: string): void
-
-const data = JSON.parse("{}")
+  const unsafeSource = `const data = JSON.parse("{}")
 data()
-read(data)
+decodeURI(data)
 void data.id
 
 export const get = () => data
@@ -72,7 +79,7 @@ export const get = () => data
       unsafe.diagnostics.filter(({ code: found }) => found === code)
         .map(({ filename, severity }) => `${filename} ${severity}`).sort(),
       unsafeFiles.map((filename) => `${filename} error`),
-      `${code} must fail across promoted application, test, benchmark and script paths`
+      `${code} must fail across source, tests, benchmarks and tooling`
     )
   }
 
