@@ -109,12 +109,16 @@ export function forbiddenImport(workspace, target, specifier) {
 async function sources(directory, repositoryRoot) {
   const result = []
 
-  for (
-    const entry of await readdir(path.join(repositoryRoot, directory), { withFileTypes: true }).catch((error) => {
-      if (error.code === "ENOENT") return []
-      throw error
-    })
-  ) {
+  let entries
+
+  try {
+    entries = await readdir(path.join(repositoryRoot, directory), { withFileTypes: true })
+  } catch (error) {
+    if (error?.code === "ENOENT") return []
+    throw error
+  }
+
+  for (const entry of entries) {
     const relative = `${directory}/${entry.name}`
 
     if (entry.isDirectory()) result.push(...await sources(relative, repositoryRoot))

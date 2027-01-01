@@ -11,7 +11,7 @@
   "typescript/no-unsafe-member-access": "audit",
   "typescript/no-unsafe-return": "audit",
   "typescript/switch-exhaustiveness-check": "audit",
-  "typescript/use-unknown-in-catch-callback-variable": "audit",
+  "typescript/use-unknown-in-catch-callback-variable": "all",
   "typescript/only-throw-error": "all",
   "typescript/prefer-promise-reject-errors": "all",
   "typescript/no-unsafe-function-type": "all",
