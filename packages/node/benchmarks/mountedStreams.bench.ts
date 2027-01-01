@@ -63,7 +63,11 @@ test.for(workloads.flatMap((workload) => [1, 2].map((round) => ({ ...workload, r
       if (run === read) {
         const received: Array<Buffer> = []
 
-        for await (const chunk of createReadStream(path, { highWaterMark: chunkSize })) received.push(chunk)
+        for await (const chunk of createReadStream(path, { highWaterMark: chunkSize })) {
+          if (!Buffer.isBuffer(chunk)) throw new TypeError("Expected binary stream chunks")
+          received.push(chunk)
+        }
+
         expect(Buffer.concat(received).equals(payload)).toBe(true)
         expect(await read(path)).toBe(payload.length)
       } else {

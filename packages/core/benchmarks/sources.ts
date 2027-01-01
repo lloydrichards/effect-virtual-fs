@@ -16,8 +16,8 @@ async function command(args: readonly [string, ...Array<string>], cwd = repo) {
   const child = spawn(args[0], args.slice(1), { cwd, stdio: ["ignore", "pipe", "pipe"] })
   const outputChunks: Array<Buffer> = []
   const errorChunks: Array<Buffer> = []
-  child.stdout.on("data", (chunk) => outputChunks.push(chunk))
-  child.stderr.on("data", (chunk) => errorChunks.push(chunk))
+  child.stdout.on("data", (chunk: Buffer) => outputChunks.push(chunk))
+  child.stderr.on("data", (chunk: Buffer) => errorChunks.push(chunk))
 
   const status = await new Promise((resolve, reject) => {
     child.on("error", reject)
