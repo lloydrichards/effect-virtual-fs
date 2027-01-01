@@ -1,9 +1,20 @@
+/// <reference types="bun" />
+
+import * as Schema from "effect/Schema"
 import { existsSync } from "node:fs"
 import path from "node:path"
 import { root } from "./repository.mjs"
 
-const { cwd, tool_input } = await Bun.stdin.json()
+const isEdit = Schema.is(Schema.Struct({ cwd: Schema.String, tool_input: Schema.Struct({ command: Schema.String }) }))
 
+/** @type {unknown} */
+const edit = await Bun.stdin.json()
+
+if (!isEdit(edit)) throw new Error("Expected a working directory and patch command")
+
+const { cwd, tool_input } = edit
+
+/** @type {Set<string>} */
 const files = new Set()
 
 for (const match of tool_input.command.matchAll(/^\*\*\* (?:Add File|Update File|Move to): (.+)$/gm)) {

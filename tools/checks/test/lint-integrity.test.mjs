@@ -1,3 +1,4 @@
+/// <reference types="bun" />
 import { expect, test } from "bun:test"
 import { regressions } from "../lint-integrity.mjs"
 
@@ -5,6 +6,11 @@ const config = (body) => "export default defineConfig({" + body + "})"
 
 const compare = (before, after) => regressions("oxlint.config.ts", config(before), config(after))
 
+/**
+ * @param {string} file
+ * @param {object} before
+ * @param {object} after
+ */
 const json = (file, before, after) => regressions(file, JSON.stringify(before), JSON.stringify(after))
 
 test("added rules and removed exceptions are allowed while weakened settings require review", () => {
@@ -35,6 +41,10 @@ test("override exclusions stay scoped to their files and rules", () => {
 })
 
 test("exclusions narrow a disabling override, including one with mixed severities", () => {
+  /**
+   * @param {Record<string, string>} rules
+   * @param {...string[]} groups
+   */
   const override = (rules, ...groups) => {
     const entries = groups.map((exclusions) => ({
       files: ["apps/**"],
@@ -68,6 +78,10 @@ test("exclusions narrow a disabling override, including one with mixed severitie
 })
 
 test("area promotion is monotonic, including a move from the literal config into full coverage", () => {
+  /**
+   * @param {"audit" | "all" | string[]} before
+   * @param {"audit" | "all" | string[]} after
+   */
   const check = (before, after) => json("tools/oxlint/coverage.json", { r: before }, { r: after })
   expect(check("audit", [])).toEqual([])
   expect(check(["core"], ["memory", "core"])).toEqual([])
@@ -84,6 +98,7 @@ test("area promotion is monotonic, including a move from the literal config into
 test("compiler policy, project inputs and validation commands retain their owners", () => {
   const shared = "packages/config-typescript/base.json"
 
+  /** @param {"error" | "off"} value */
   const config = (value) => ({
     compilerOptions: { plugins: [{ name: "@effect/language-service", diagnosticSeverity: { lazyEffect: value } }] }
   })
@@ -98,6 +113,7 @@ test("compiler policy, project inputs and validation commands retain their owner
 })
 
 test("only newly unexplained suppressions fail and fixture strings are inert", () => {
+  /** @param {string} text */
   const check = (text, before = "") => regressions("example.ts", before, text)
   const disable = "// oxlint-disable-next-line typescript/no-explicit-any\n"
   const source = disable + "const x: any = 1"
