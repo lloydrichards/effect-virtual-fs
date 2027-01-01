@@ -46,7 +46,7 @@ sources:
   - id: sqlite-vm-gate
     resource: ../../packages/persistence/scripts/utm-vm-crash-gate.sh
     title: Local UTM guest OS hard-stop gate
-generated: { by: codex/okf, at: "2026-12-28T01:40:00+01:00" }
+generated: { by: codex/okf, at: "2027-01-01T13:45:15+01:00" }
 ---
 
 # Evidence and validation
@@ -119,7 +119,8 @@ After building, use `bun run lint:audit --json` to inspect full-file counts and 
 and non-ignored new files, skips the root lint exclusions and requires exactly one owner per input. Findings are
 informational. Invalid filters, missing files in the report and unexpected diagnostics fail the audit.
 
-Register default-option rules in the coverage file and exercise accepted and rejected cases in the custom lint suite.
+Register default-option rules in the coverage file and exercise accepted and rejected cases in the lint suite.
+The runner enables type information for TypeScript rules and checks the number of files in each report.
 Use `"audit"` to measure, an array of area names to enforce whole files in clean areas, and `"all"` to finish.
 Wrapped rules also enforce changed lines outside promoted areas. Native rules only run in promoted areas during rollout.
 Compare a stack with `ANTI_SLOP_BASE=<parent-sha> bun run lint`. Without a base, local comparisons use HEAD.
@@ -129,7 +130,7 @@ A missing diff triggers a full scan. Existing VFS overrides and preview generati
 
 `bun run check:jev` runs the type checker and offline JEV tests during tooling validation. `bun run lint:jev`
 previews the eligible source locally. A live review sends numbered source including comments to OpenAI and incurs
-charges. The [reviewer](../../tools/jev/README.md) splits large files into line ranges. Each request sees only
+charges. The JEV reviewer splits large files into line ranges. Each request sees only
 its own excerpt. A file counts as complete when every selected part has answers. Keep review advisory and separate from
 validation. Automatic paid review requires explicit repository opt-in.
 Check the reported coverage, including deferred files, before interpreting a clean review.

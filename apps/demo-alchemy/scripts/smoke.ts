@@ -3,9 +3,9 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import assert from "node:assert/strict"
 
-const url = Bun.env.NOTEBOOK_URL
+const url = Bun.env["NOTEBOOK_URL"]
 
-const token = Bun.env.NOTEBOOK_TOKEN
+const token = Bun.env["NOTEBOOK_TOKEN"]
 
 if (!url || !token) throw new Error("NOTEBOOK_URL and NOTEBOOK_TOKEN are required in .env")
 
@@ -13,12 +13,17 @@ const base = `${url.replace(/\/$/, "")}/notebooks`
 
 const authorization = { Authorization: `Bearer ${token}` }
 
-const Notebook = Schema.Struct({
+const decodeNotebook = Schema.decodeUnknownEffect(Schema.TaggedStruct("Notebook", {
   id: Schema.String,
   files: Schema.Array(Schema.String),
-  content: Schema.String,
-  durability: Schema.String
-})
+  content: Schema.String
+}))
+
+const readNotebook = (response: Response, expectedStatus: 200 | 201) => {
+  assert.equal(response.status, expectedStatus)
+
+  return Effect.runPromise(Effect.promise<unknown>(() => response.json()).pipe(Effect.flatMap(decodeNotebook)))
+}
 
 const unauthorized = await fetch(base)
 
@@ -26,17 +31,14 @@ assert.equal(unauthorized.status, 401)
 
 const created = await fetch(base, { method: "POST", headers: authorization })
 
-assert.equal(created.status, 201)
-
-const notebook = await Effect.runPromise(Schema.decodeUnknownEffect(Notebook)(await created.json()))
+const notebook = await readNotebook(created, 201)
 
 try {
   assert.deepEqual(notebook.files, ["/published/hello.txt"])
 
   const reopened = await fetch(`${base}/${notebook.id}`, { headers: authorization })
 
-  assert.equal(reopened.status, 200)
-  assert.deepEqual(await Effect.runPromise(Schema.decodeUnknownEffect(Notebook)(await reopened.json())), notebook)
+  assert.deepEqual(await readNotebook(reopened, 200), notebook)
 } finally {
   const deleted = await fetch(`${base}/${notebook.id}`, { method: "DELETE", headers: authorization })
 

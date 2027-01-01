@@ -1,3 +1,5 @@
+/// <reference types="node" />
+
 // oxlint-disable effecttsgo/node-builtin-import -- This subprocess qualifies the native host watch lifecycle.
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem"

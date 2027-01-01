@@ -46,6 +46,36 @@ export const first = (items: ReadonlyArray<string>) => items[0]!
     "Non-null assertions must fail in public and internal source, tests and applications"
   )
 
+  const unsafeFiles = [applicationFile, testFile, "packages/nfs/benchmarks/fixture.ts", "apps/docs/scripts/fixture.ts"]
+    .sort()
+
+  const unsafeSource = `declare function read(id: string): void
+
+const data = JSON.parse("{}")
+data()
+read(data)
+void data.id
+
+export const get = () => data
+`
+
+  const unsafe = await lintRootFixtures(Object.fromEntries(
+    unsafeFiles.map((filename) => [filename, unsafeSource])
+  ))
+
+  assert.deepEqual(unsafe.participants, unsafeFiles)
+
+  for (const kind of ["assignment", "argument", "call", "member-access", "return"]) {
+    const code = `typescript(no-unsafe-${kind})`
+
+    assert.deepEqual(
+      unsafe.diagnostics.filter(({ code: found }) => found === code)
+        .map(({ filename, severity }) => `${filename} ${severity}`).sort(),
+      unsafeFiles.map((filename) => `${filename} error`),
+      `${code} must fail across promoted application, test, benchmark and script paths`
+    )
+  }
+
   const aliasRule = "anti-slop(require-public-internal-alias-type)"
 
   const signatureRule = "anti-slop(require-public-effect-fn-signature)"

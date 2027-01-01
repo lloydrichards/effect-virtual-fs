@@ -1,3 +1,5 @@
+/// <reference types="bun" />
+
 // Resolve workspace imports to source rather than externalizing core or relying on tree shaking.
 const root = new URL("../../../../", import.meta.url)
 

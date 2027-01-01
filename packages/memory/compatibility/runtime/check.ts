@@ -1,3 +1,5 @@
+/// <reference types="node" />
+
 import { Search, VirtualFileSystem as Vfs } from "@effect-vfs/core"
 import { MemoryFileSystem } from "@effect-vfs/memory"
 import { Deferred, Effect, Exit, Fiber, Layer, Option, Stream } from "effect"
