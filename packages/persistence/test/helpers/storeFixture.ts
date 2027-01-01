@@ -104,7 +104,7 @@ export const storeFixture = Effect.fnUntraced(function*(backend: "SQLite" | "R2"
     return Sqlite.layer({ filename, maxImageBytes, maxDatabaseBytes: ByteSize.megabytes(2) }).pipe(Layer.provide(sql))
   }
 
-  const open = Effect.fnUntraced(function*(maxImageBytes = ByteSize.bytes(limit)) {
+  const open = Effect.fnUntraced(function*(maxImageBytes: ByteSize.ByteSize = ByteSize.bytes(limit)) {
     const scope = yield* Scope.make()
     yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void))
     const context = yield* Layer.buildWithScope(layer(maxImageBytes), scope)

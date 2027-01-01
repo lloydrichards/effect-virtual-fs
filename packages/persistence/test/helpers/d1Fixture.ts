@@ -10,7 +10,7 @@ import type { Fixture, Phase } from "./liveImageStoreContract.js"
 type D1PreparedStatement = ReturnType<D1Client.D1ClientConfig["db"]["prepare"]>
 
 export const localDatabase = Effect.fnUntraced(
-  function*(script = "export default { fetch() { return new Response('D1 qualification') } }") {
+  function*(script: string = "export default { fetch() { return new Response('D1 qualification') } }") {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const directory = yield* fs.makeTempDirectoryScoped()
@@ -134,8 +134,8 @@ export const d1Fixture = Effect.gen(function*() {
 
   const open = Effect.fnUntraced(
     function*(
-      maxImageBytes = ByteSize.bytes(16),
-      key = "contract",
+      maxImageBytes: ByteSize.ByteSize = ByteSize.bytes(16),
+      key: string = "contract",
       supplied?: D1Client.D1Client & SqlClient
     ) {
       const scope = yield* Scope.make()
