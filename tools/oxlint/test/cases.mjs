@@ -223,6 +223,29 @@ export const ruleCases = {
     ]
   },
 
+  "effect/noEagerAcquire": {
+    "valid": [
+      "import { Effect } from \"effect\"; const f={get handle(){return open()}}; Effect.acquireRelease(Effect.sync(()=>{const {handle}=f; return handle}), close)",
+      "import { Effect } from \"effect\"; Effect.acquireRelease(Effect.sync(()=>{const {handle: h}=provider; return h}), close)",
+      "import { Effect } from \"effect\"; const factory={get handle(){return open()}}; Effect.acquireRelease(Effect.sync(() => factory.handle), close)",
+      "import { Effect } from \"effect\"; Effect.acquireRelease(Effect.sync(() => provider.handle), close)",
+      "import { Effect } from \"effect\"; let h; Effect.acquireRelease(Effect.sync(() => { h = open(); return h }), close)",
+      "import { Effect } from \"effect\"; Effect.acquireRelease(Effect.sync(open), close)",
+      "import { Effect } from \"effect\"; Effect.acquireRelease(Effect.sync(() => { const handle = open(); return handle }), close)",
+      "import { Effect } from \"effect\"; function run(Effect) { return Effect.acquireRelease(Effect.succeed(open()), close) }"
+    ],
+    "invalid": [
+      "import { Effect } from \"effect\"; const f={handle:open()}; Effect.acquireRelease(Effect.sync(()=>{const {handle: h}=f; return h}), close)",
+      "import { Effect } from \"effect\"; const f={get handle(){return open()}}; const {handle}=f; Effect.acquireRelease(Effect.sync(()=>handle), close)",
+      "import { Effect } from \"effect\"; const resource = Effect.succeed(open()); Effect.acquireRelease(resource, close)",
+      "import { Effect } from \"effect\"; const holder = {handle: open()}; Effect.acquireRelease(Effect.sync(() => holder.handle), close)",
+      "import { acquireRelease, succeed } from \"effect/Effect\"; acquireRelease(succeed(open()), close)",
+      "import { Effect } from \"effect\"; const E = Effect; E.acquireRelease(E.succeed(open()), close)",
+      "import { Effect } from \"effect\"; Effect.acquireRelease(Effect.succeed(open()), close)",
+      "import { Effect as E } from \"effect\"; const file = open(); E.acquireRelease(E.sync(() => file), close)",
+      "import * as E from \"effect/Effect\"; E.acquireRelease(E.succeed(handle), close)"
+    ]
+  },
   "effect/noManagedRuntimeInEffect": {
     "valid": [
       "import { Effect, ManagedRuntime, Stream, Console } from \"effect\"; const rt=ManagedRuntime.make(layer)"
