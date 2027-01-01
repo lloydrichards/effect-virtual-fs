@@ -1,3 +1,5 @@
+/// <reference types="bun" />
+/// <reference lib="esnext.iterator" />
 import { expect, test } from "bun:test"
 
 test("concatenating to a one-element slice keeps a two-element window", () => {
@@ -64,13 +66,15 @@ test("Reflect.get forwards the actual receiver through a proxy", () => {
 
   const proxy = new Proxy(target, {
     get(target, key, receiver) {
-      return Reflect.get(target, key, receiver)
+      /** @type {unknown} */
+      const value = Reflect.get(target, key, receiver)
+
+      return value
     }
   })
 
-  const receiver = Object.create(proxy)
-  receiver.label = "receiver"
+  const receiver = { label: "receiver" }
 
-  expect(receiver.name).toBe("receiver")
+  expect(Reflect.get(proxy, "name", receiver)).toBe("receiver")
   expect(target.name).toBe("target")
 })
