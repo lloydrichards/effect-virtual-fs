@@ -1,6 +1,9 @@
+/// <reference types="bun" />
+
 // The existing constructors and native binding must reach the same preview engine.
 const source = new URL("../../src/", import.meta.url)
 
+/** @type {Map<string, string>} */
 const files = new Map()
 
 for await (const path of new Bun.Glob("**/*.ts").scan(source.pathname)) {
@@ -8,24 +11,31 @@ for await (const path of new Bun.Glob("**/*.ts").scan(source.pathname)) {
   files.set(url.href, await Bun.file(url).text())
 }
 
-const dependencies = (url) => {
+/** @param {string} url */
+function* dependencies(url) {
   const raw = files.get(url)
 
   if (raw === undefined) throw new Error(`Missing core module: ${url}`)
   const text = raw.replace(/\/\*[\s\S]*?\*\//g, "")
 
-  return [...text.matchAll(/\bfrom\s+["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']/g)].map((match) =>
-    match[1] ?? match[2]
-  )
+  for (const match of text.matchAll(/\bfrom\s+["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']/g)) {
+    const specifier = match[1] ?? match[2]
+
+    if (specifier === undefined) throw new Error(`Missing import specifier in ${url}`)
+    yield specifier
+  }
 }
 
 for (const entry of ["VirtualFileSystem.ts", "LiveVolume.ts", "SynchronousAdapter.ts"]) {
   const pending = [new URL(entry, source).href]
+  /** @type {Set<string>} */
   const seen = new Set()
   let preview = false
 
-  while (pending.length > 0) {
+  while (true) {
     const url = pending.pop()
+
+    if (url === undefined) break
 
     if (seen.has(url)) continue
     seen.add(url)
