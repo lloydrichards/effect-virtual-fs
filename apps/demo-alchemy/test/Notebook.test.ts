@@ -6,6 +6,7 @@ import * as ByteSize from "effect/ByteSize"
 import * as Effect from "effect/Effect"
 import * as HttpEffect from "effect/http/HttpEffect"
 import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
 import * as Redacted from "effect/Redacted"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
@@ -129,6 +130,50 @@ describe("R2 notebook", () => {
       assert.isFalse(r2.exists())
     })
   })
+
+  it.effect("should log storage errors without putting credentials or notebook IDs in the diagnostic", () =>
+    Effect.gen(function*() {
+      const r2 = remote()
+      r2.failOnRemove()
+      const messages: Array<unknown> = []
+
+      const logger = Logger.make(({ message, logLevel }) => {
+        if (logLevel === "Error") messages.push(message)
+      })
+
+      const handler = notebookFetch(Redacted.make("private-token")).pipe(
+        Effect.provide(Layer.merge(testLayer(r2), Logger.layer([logger])))
+      )
+
+      const fetch = HttpEffect.toWebHandler(handler)
+      const headers = { authorization: "Bearer private-token" }
+
+      const request = new Request("http://localhost/notebooks/11111111-1111-4111-8111-111111111111", {
+        method: "DELETE",
+        headers
+      })
+
+      const response = yield* Effect.promise(() => fetch(request))
+      assert.strictEqual(response.status, 500)
+      assert.deepStrictEqual(yield* Effect.promise<unknown>(() => response.json()), {
+        _tag: "Error",
+        error: "operation failed"
+      })
+      assert.deepStrictEqual(messages, [["Notebook operation failed", "Storage"]])
+
+      r2.failOnWrite(3)
+
+      const create = new Request("http://localhost/notebooks", { method: "POST", headers })
+      const failed = yield* Effect.promise(() => fetch(create))
+      assert.strictEqual(failed.status, 500)
+
+      const body = yield* Effect.promise<unknown>(() => failed.json())
+      assert.deepInclude(body, { _tag: "CreationFailed", error: "creation failed", cleanup: "retry-delete" })
+      assert.deepStrictEqual(messages, [
+        ["Notebook operation failed", "Storage"],
+        ["Notebook creation failed", "OutcomeUnknown", "retry-delete"]
+      ])
+    }))
 
   it.effect("should allow reading but deny modification when files are published", () => {
     const r2 = remote()
