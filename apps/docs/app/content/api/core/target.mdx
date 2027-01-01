@@ -33,7 +33,7 @@ declare const Entry: {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-virtual-fs/blob/main/packages/core/src/Target.ts#L177)
+[Source](https://github.com/lloydrichards/effect-virtual-fs/blob/main/packages/core/src/Target.ts#L175)
 
 Since v0.6.0
 
@@ -151,7 +151,7 @@ export interface Entry {
 }
 ```
 
-[Source](https://github.com/lloydrichards/effect-virtual-fs/blob/main/packages/core/src/Target.ts#L131)
+[Source](https://github.com/lloydrichards/effect-virtual-fs/blob/main/packages/core/src/Target.ts#L129)
 
 Since v0.6.0
 
@@ -167,7 +167,7 @@ whose prefix is the directory.
 type EntryInput = Entry | PathInput | PathTarget
 ```
 
-[Source](https://github.com/lloydrichards/effect-virtual-fs/blob/main/packages/core/src/Target.ts#L144)
+[Source](https://github.com/lloydrichards/effect-virtual-fs/blob/main/packages/core/src/Target.ts#L142)
 
 Since v0.6.0
 
@@ -181,7 +181,7 @@ A well-formed entry name, as bytes.
 export type Name = Uint8Array<ArrayBufferLike>
 ```
 
-[Source](https://github.com/lloydrichards/effect-virtual-fs/blob/main/packages/core/src/Target.ts#L123)
+[Source](https://github.com/lloydrichards/effect-virtual-fs/blob/main/packages/core/src/Target.ts#L121)
 
 Since v0.6.0
 
@@ -210,7 +210,7 @@ The path variant of `Target`.
 type PathTarget = Extract<Target, { readonly _tag: "Path" }>
 ```
 
-[Source](https://github.com/lloydrichards/effect-virtual-fs/blob/main/packages/core/src/Target.ts#L152)
+[Source](https://github.com/lloydrichards/effect-virtual-fs/blob/main/packages/core/src/Target.ts#L150)
 
 Since v0.6.0
 
@@ -266,7 +266,7 @@ Whether a path input is a byte path rather than a string.
 declare const isBytePathInput: (input: PathInput) => boolean
 ```
 
-[Source](https://github.com/lloydrichards/effect-virtual-fs/blob/main/packages/core/src/Target.ts#L188)
+[Source](https://github.com/lloydrichards/effect-virtual-fs/blob/main/packages/core/src/Target.ts#L186)
 
 Since v0.6.0
 
@@ -280,7 +280,7 @@ Whether a value is an `Entry`.
 declare const isEntry: (value: unknown) => value is Entry
 ```
 
-[Source](https://github.com/lloydrichards/effect-virtual-fs/blob/main/packages/core/src/Target.ts#L160)
+[Source](https://github.com/lloydrichards/effect-virtual-fs/blob/main/packages/core/src/Target.ts#L158)
 
 Since v0.6.0
 
