@@ -3,7 +3,10 @@ import { VirtualFileSystem as Vfs } from "@effect-vfs/core"
 import * as R2LiveImageStore from "@effect-vfs/persistence/R2LiveImageStore"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
+import * as Schema from "effect/Schema"
 import type { R2DemoConfig } from "./config.js"
+
+const isHttpResponse = Schema.is(Schema.Struct({ statusCode: Schema.Finite }))
 
 export const makeR2Client = Effect.fn("R2Demo.makeClient")(function*(config: R2DemoConfig) {
   const s3 = yield* Effect.acquireRelease(
@@ -42,15 +45,17 @@ export const makeR2Client = Effect.fn("R2Demo.makeClient")(function*(config: R2D
           requestHandler: {
             // oxlint-disable-next-line effecttsgo/async-function -- AWS SDK request handlers use promises.
             handle: async (
-              request: Parameters<typeof s3.config.requestHandler.handle>[0],
+              request: { readonly method: string; readonly headers: Readonly<Record<string, string>> },
               options: Parameters<typeof s3.config.requestHandler.handle>[1]
             ) => {
               const result = await s3.config.requestHandler.handle(request, options)
+              const response: unknown = result.response
+
               const conditional = Object.keys(request.headers).some((name) => name.toLowerCase() === "if-match")
 
               if (
                 request.method === "PUT" && conditional && !lostHttpReply &&
-                result.response.statusCode >= 200 && result.response.statusCode < 300
+                isHttpResponse(response) && response.statusCode >= 200 && response.statusCode < 300
               ) {
                 successfulConditionalWrites++
 

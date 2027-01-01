@@ -2,8 +2,10 @@
 import { DeleteObjectCommand, S3Client } from "@aws-sdk/client-s3"
 import { LiveVolume, VirtualFileSystem as Vfs } from "@effect-vfs/core"
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto"
-import { ByteSize, Context, Effect, Exit, Layer, Scope } from "effect"
+import { ByteSize, Context, Effect, Exit, Layer, Schema, Scope } from "effect"
 import * as R2LiveImageStore from "../src/R2LiveImageStore.js"
+
+const isHttpResponse = Schema.is(Schema.Struct({ statusCode: Schema.Finite }))
 
 const required = (name: string) => {
   const value = process.env[name]
@@ -138,10 +140,11 @@ try {
       maxAttempts: 1,
       requestHandler: {
         handle: async (
-          request: Parameters<typeof s3.config.requestHandler.handle>[0],
+          request: { readonly method: string; readonly headers: Readonly<Record<string, string>> },
           options: Parameters<typeof s3.config.requestHandler.handle>[1]
         ) => {
           const result = await s3.config.requestHandler.handle(request, options)
+          const response: unknown = result.response
 
           const generation = Object.entries(request.headers).find(([name]) =>
             name.toLowerCase() === "x-amz-meta-generation"
@@ -149,7 +152,7 @@ try {
 
           if (
             request.method === "PUT" && generation === "1" && !dropped &&
-            result.response.statusCode >= 200 && result.response.statusCode < 300
+            isHttpResponse(response) && response.statusCode >= 200 && response.statusCode < 300
           ) {
             dropped = true
             throw new Error("injected lost HTTP response after R2 acknowledged the write")
