@@ -1,6 +1,7 @@
 // Native stream events and promises are the behavior under test.
 /* eslint-disable effecttsgo/async-function, effecttsgo/node-builtin-import, effecttsgo/new-promise */
 import * as Effect from "effect/Effect"
+import assert from "node:assert/strict"
 import { once } from "node:events"
 import * as fs from "node:fs"
 import * as fsp from "node:fs/promises"
@@ -10,6 +11,17 @@ import { setImmediate } from "node:timers/promises"
 import { expect, it } from "vitest"
 import { mount } from "./fixture.js"
 
+const readText = async (stream: Readable) => {
+  const chunks: Array<Buffer> = []
+
+  for await (const chunk of stream) {
+    assert.ok(Buffer.isBuffer(chunk), "Expected a binary stream chunk")
+    chunks.push(Buffer.from(chunk))
+  }
+
+  return Buffer.concat(chunks).toString()
+}
+
 it("should stream through paths, numeric descriptors and promise handles", async () => {
   const m = await mount()
 
@@ -17,18 +29,10 @@ it("should stream through paths, numeric descriptors and promise handles", async
     const output = m.ownStream(fs.createWriteStream(m.path("/file"), { highWaterMark: 2 }))
     await pipeline(Readable.from(["abc", "def", "ghi"]), output)
     const read = m.ownStream(fs.createReadStream(m.path("/file"), { start: 2, end: 5, highWaterMark: 2 }))
-    const chunks: Array<Buffer> = []
-
-    for await (const chunk of read) chunks.push(Buffer.from(chunk))
-
-    expect(Buffer.concat(chunks).toString()).toBe("cdef")
+    expect(await readText(read)).toBe("cdef")
     const fd = m.ownFd(fs.openSync(m.path("/file"), "r"))
     const descriptor = m.ownStream(fs.createReadStream(m.path("/file"), { fd, autoClose: false, start: 6 }))
-    const tail: Array<Buffer> = []
-
-    for await (const chunk of descriptor) tail.push(Buffer.from(chunk))
-
-    expect(Buffer.concat(tail).toString()).toBe("ghi")
+    expect(await readText(descriptor)).toBe("ghi")
     expect(fs.fstatSync(fd).size).toBe(9)
     const handle = m.ownHandle(await fsp.open(m.path("/file"), "a+"))
     const writer = m.ownStream(handle.createWriteStream({ autoClose: false }))
@@ -36,11 +40,7 @@ it("should stream through paths, numeric descriptors and promise handles", async
     await finished(writer, { cleanup: true })
     const readerHandle = m.ownHandle(await fsp.open(m.path("/file"), "r"))
     const reader = m.ownStream(readerHandle.createReadStream({ autoClose: false }))
-    const all: Array<Buffer> = []
-
-    for await (const chunk of reader) all.push(Buffer.from(chunk))
-
-    expect(Buffer.concat(all).toString()).toBe("abcdefghi!")
+    expect(await readText(reader)).toBe("abcdefghi!")
     expect(Buffer.from(await Effect.runPromise(m.caller.readFile("/file"))).toString()).toBe("abcdefghi!")
   } finally {
     await m.close()
