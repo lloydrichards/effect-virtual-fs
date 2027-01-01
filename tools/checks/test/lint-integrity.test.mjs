@@ -107,6 +107,9 @@ test("compiler policy, project inputs and validation commands retain their owner
   expect(json("tsconfig.json", { include: ["src", "test"] }, { include: ["src"] })).toHaveLength(1)
   expect(json("tsconfig.json", { compilerOptions: { strict: true } }, { compilerOptions: { strict: false } }))
     .toHaveLength(2)
+  const javascript = { compilerOptions: { allowJs: true, checkJs: true } }
+  expect(json("packages/node/tsconfig.json", javascript, { compilerOptions: { allowJs: true } })).toHaveLength(1)
+  expect(json("packages/node/tsconfig.json", javascript, { compilerOptions: {} })).toHaveLength(2)
   expect(json("package.json", { scripts: { check: "a && b" } }, { scripts: { check: "a" } })).toHaveLength(1)
   expect(regressions("tools/checks/validate.mjs", "const steps=[{command:[\"bun\",\"run\",\"lint\"]}]", ""))
     .toHaveLength(1)

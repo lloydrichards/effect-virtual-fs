@@ -16,6 +16,8 @@ const render = (node) => printer.printNode(ts.EmitHint.Unspecified, node, node.g
 
 const strict = new Set([
   "strict",
+  "allowJs",
+  "checkJs",
   "noImplicitAny",
   "noImplicitThis",
   "strictBindCallApply",
