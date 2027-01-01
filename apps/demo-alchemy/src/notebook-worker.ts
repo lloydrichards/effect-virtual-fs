@@ -30,7 +30,7 @@ type Reply = typeof Reply.Type
 
 const encodeReply = Schema.encodeEffect(Schema.fromJsonString(Reply))
 
-const json = Effect.fnUntraced(function*(body: Reply, status = 200) {
+const json = Effect.fnUntraced(function*(body: Reply, status: number = 200) {
   return HttpServerResponse.text(yield* encodeReply(body).pipe(Effect.orDie), {
     status,
     headers: { "content-type": "application/json" }
@@ -68,7 +68,7 @@ export const notebookFetch = Effect.fnUntraced(function*(token: Redacted.Redacte
     ),
     Match.when(
       { method: "GET", notebookId: Match.string },
-      Effect.fnUntraced(function*({ notebookId }) {
+      Effect.fnUntraced(function*({ notebookId }: { readonly notebookId: string }) {
         const result = yield* notebooks.read(notebookId)
 
         if (result === null) {
@@ -80,7 +80,7 @@ export const notebookFetch = Effect.fnUntraced(function*(token: Redacted.Redacte
     ),
     Match.when(
       { method: "DELETE", notebookId: Match.string },
-      Effect.fnUntraced(function*({ notebookId }) {
+      Effect.fnUntraced(function*({ notebookId }: { readonly notebookId: string }) {
         yield* notebooks.remove(notebookId)
 
         return yield* json(Reply.cases.Deleted.make({ deleted: true }))
