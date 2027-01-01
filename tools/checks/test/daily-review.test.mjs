@@ -68,9 +68,8 @@ test("selects one update and rotates manageable functions deterministically", ()
     ]
   }
 
-  expect(select(scan, 0).update.name).toBe("effect")
-  expect(select(scan, 0).review.path).toBe("first")
-  expect(select(scan, 1).review.path).toBe("second")
+  expect(select(scan, 0)).toMatchObject({ update: { name: "effect" }, review: { path: "first" } })
+  expect(select(scan, 1)).toMatchObject({ review: { path: "second" } })
   expect(select({ ...scan, findings: [] }).review).toBeNull()
   expect(select({ ...scan, findings: null }).findingCount).toBeNull()
 })

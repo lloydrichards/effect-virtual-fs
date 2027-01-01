@@ -766,13 +766,9 @@ it("checks the measured spend before starting another batch", () =>
 
 it("anchors a function to a changed body line while keeping file findings distinct", () => {
   const code = "const label = 1\nfunction read() {\n  return label\n}"
-  const selected = questions(path, code, new Set([1, 3]))
-  expect(selected).toContainEqual(
-    expect.objectContaining({ scope: "file", line: 1 })
-  )
-  expect(selected).toContainEqual(
-    expect.objectContaining({ scope: "2:1-4:1", line: 3 })
-  )
+  const anchors = Arr.map(questions(path, code, new Set([1, 3])), ({ scope, line }) => ({ scope, line }))
+  expect(anchors).toContainEqual({ scope: "file", line: 1 })
+  expect(anchors).toContainEqual({ scope: "2:1-4:1", line: 3 })
 })
 
 it("reuses only complete matches and reanchors findings without charging twice", () =>
