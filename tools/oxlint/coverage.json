@@ -25,6 +25,7 @@
   "anti-slop-effect/no-redacted-telemetry": "all",
   "anti-slop-effect/no-unbounded-retry": "all",
   "anti-slop-effect/no-input-sized-concurrency": "all",
+  "anti-slop-effect/no-network-in-transaction": "all",
   "anti-slop-effect/no-constant-retry-filter": "all",
   "anti-slop-effect/review-retry-filter": "audit",
   "anti-slop-effect/throw-in-effect-gen": "all",

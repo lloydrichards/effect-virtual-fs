@@ -94,3 +94,6 @@ The local versions use checked indexed access and omit unused vendor types and u
 Source for the following ports is [effect-atproto 2c4411cc](https://github.com/lloydrichards/effect-atproto/tree/2c4411cc3ccc8d053d5d1d7ff26e1cab14cd165e/tools/oxlint/anti-slop).
 The retry checks share local import and mutation analysis. A constant predicate that always continues is an error.
 Retry limits without a predicate remain advisory. The single-return helper stays private to the rule.
+
+The SQL transaction rule uses Effect HTTP and SQL bindings, including VFS clients returned by `withoutTransforms()`.
+VFS omits the upstream XRPC checks and recognizes requests deferred with the same client’s `afterCommit`.
