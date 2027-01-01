@@ -12,7 +12,7 @@ import * as Semaphore from "effect/Semaphore"
 import { Worker } from "node:worker_threads"
 import { type Command, type InternalCommand, type View, WorkbenchError, WorkerRpc } from "./domain.ts"
 
-export const makeCoordinator = Effect.fnUntraced(function*(runTimeout = 3000) {
+export const makeCoordinator = Effect.fnUntraced(function*(runTimeout: number = 3000) {
   const owner = yield* Scope.make()
   const commands = yield* Scope.make()
   let closing = false
