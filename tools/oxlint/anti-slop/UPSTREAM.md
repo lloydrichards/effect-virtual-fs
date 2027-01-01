@@ -100,4 +100,6 @@ VFS omits the upstream XRPC checks and recognizes requests deferred with the sam
 
 The ternary depth rule uses the shared expression helpers. VFS fixes the maximum at two levels and reports each chain once.
 
-The eager acquisition rule uses the existing effect-oxlint runtime and namespace helpers. Its diagnostic explains the interruption window before finalizer registration.
+The eager acquisition rule uses the existing effect-oxlint runtime and VFS import resolution. It skips thunks with statements that could assign a handle during acquisition. Its diagnostic explains the interruption window before finalizer registration.
+
+The child process rule follows the upstream command forms and SIGKILL exemption. It uses VFS import resolution and static option reads, including object spreads, and leaves unknown option objects for review.

@@ -223,6 +223,43 @@ export const ruleCases = {
     ]
   },
 
+  "effect/requireForceKillAfter": {
+    "valid": [
+      "import { ChildProcess as C } from \"effect/process\"; function run(options:C.CommandOptions){const spawn=C.make(options); return spawn`echo ok`} run({forceKillAfter:100})",
+      "import { ChildProcess as C } from \"effect/process\"; import type { CommandOptions as Options } from \"effect/process/ChildProcess\"; function tag(opts:Options){return C.make(opts)}",
+      "import { ChildProcess as C } from \"effect/process\"; import { Duration } from \"effect\"; C.make(\"cmd\",{forceKillAfter:Duration.seconds(2)})",
+      "import { ChildProcess as C } from \"effect/process\"; const args:ReadonlyArray<string>=[\"a\"].map(String); C.make(\"cmd\",args,{forceKillAfter:100})",
+      "import { ChildProcess as C } from \"effect/process\"; function run(Infinity) { C.make(\"mount\", {forceKillAfter: Infinity}) }",
+      "import { ChildProcess as C } from \"effect/process\"; function run(opts = {forceKillAfter: 5}) { C.make(\"mount\", opts) }",
+      "import { ChildProcess as C } from \"effect/process\"; C.make(\"stop\", {killSignal: \"SIGKILL\", forceKillAfter: Infinity})",
+      "import { ChildProcess as C } from \"effect/process\"; const spawn = C.make({forceKillAfter: 100}); spawn`echo ok`",
+      "import { ChildProcess as C } from \"effect/process\"; C.make(\"mount\", [\"-a\"], {forceKillAfter: \"2 seconds\"})",
+      "import { ChildProcess as C } from \"effect/process\"; C.make(\"stop\", {killSignal: \"SIGKILL\"})",
+      "import { ChildProcess as C } from \"effect/process\"; C.make({forceKillAfter: \"2 seconds\"})`echo ok`",
+      "import { ChildProcess as C } from \"effect/process\"; const base = {forceKillAfter: 100}; C.make(\"echo\", {...base})",
+      "import { ChildProcess as C } from \"effect/process\"; function run(C) { return C.make(\"echo\") }",
+      "import { ChildProcess as C } from \"effect/process\"; C.make(\"echo\", options)"
+    ],
+    "invalid": [
+      "import { ChildProcess as C } from \"effect/process\"; const args:ReadonlyArray<string>=[\"a\"].map(String); C.make(\"cmd\",args)",
+      "import { ChildProcess as C } from \"effect/process\"; const opts:C.CommandOptions={}; const spawn=C.make(opts); spawn`echo ok`",
+      "import { ChildProcess as C } from \"effect/process\"; import { Duration } from \"effect\"; C.make(\"cmd\",{forceKillAfter:Duration.seconds(Infinity)})",
+      "import { ChildProcess as C } from \"effect/process\"; import { millis } from \"effect/Duration\"; C.make(\"cmd\",{forceKillAfter:millis(Number.POSITIVE_INFINITY)})",
+      "import { ChildProcess as C } from \"effect/process\"; function run(cmd:string){return C.make(cmd)}",
+      "import { ChildProcess as C } from \"effect/process\"; function run(args = [\"-a\"]) { C.make(\"mount\", args) }",
+      "import { ChildProcess as C } from \"effect/process\"; C.make(\"mount\", {forceKillAfter: \"Infinity\"})",
+      "import { ChildProcess as C } from \"effect/process\"; const delay = Infinity; C.make(\"mount\", {forceKillAfter: delay})",
+      "import { ChildProcess as C } from \"effect/process\"; import * as Duration from \"effect/Duration\"; C.make(\"mount\", {forceKillAfter: Duration.infinity})",
+      "import { ChildProcess as C } from \"effect/process\"; C.make(\"echo\", undefined)",
+      "import { ChildProcess as C } from \"effect/process\"; C.make(\"echo\", [], undefined)",
+      "import { ChildProcess as C } from \"effect/process\"; C.make(\"echo\", {forceKillAfter: void 0})",
+      "import { ChildProcess as C } from \"effect/process\"; C.make(\"mount\")",
+      "import { ChildProcess as C } from \"effect/process\"; C.make(\"mount\", [\"-a\"], {stdout: \"inherit\"})",
+      "import { ChildProcess as C } from \"effect/process\"; C.make`echo ok`",
+      "import { make as spawn } from \"effect/process/ChildProcess\"; spawn(\"echo\", { forceKillAfter: undefined })",
+      "import * as C from \"effect/process/ChildProcess\"; function run(args: ReadonlyArray<string>){ return C.make(\"mount\", args) }"
+    ]
+  },
   "effect/noEagerAcquire": {
     "valid": [
       "import { Effect } from \"effect\"; const f={get handle(){return open()}}; Effect.acquireRelease(Effect.sync(()=>{const {handle}=f; return handle}), close)",
