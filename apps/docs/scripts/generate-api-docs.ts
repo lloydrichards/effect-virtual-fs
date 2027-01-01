@@ -61,7 +61,7 @@ const readablePublicType = (text: string, packagePath: string): string =>
   text
     .replace(/import\("[^"]*\/node_modules\/effect\/dist\/([^"/]+)"\)\.([A-Za-z_$][\w$]*)/g, "$1.$2")
     .replace(/import\("effect\/([^"/]+)"\)\.([A-Za-z_$][\w$]*)/g, "$1.$2")
-    .replace(/import\("\.\/([^"]+)\.js"\)\.([A-Za-z_$][\w$]*)/g, (original, moduleName, name) =>
+    .replace(/import\("\.\/([^"]+)\.js"\)\.([A-Za-z_$][\w$]*)/g, (original, moduleName: string, name: string) =>
       apiPages.some((page) =>
           page.packageDir === packagePath && page.moduleName === moduleName
         )

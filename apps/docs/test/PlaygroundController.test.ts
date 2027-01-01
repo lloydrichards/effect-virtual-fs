@@ -188,12 +188,10 @@ test("a command can refresh after an applied rename without running the rename a
     workspace.edit("updated source")
     const rename = { operation: "Rename file", name: "src/reading.js" } as const
     expect(yield* workspace.execute(rename)).toBe(false)
-    expect(workspace.state()).toMatchObject({
-      dirty: false,
-      busy: false,
-      error: expect.stringContaining("AccessDenied")
-    })
-    expect(workspace.state().pendingView).toBeDefined()
+    const afterRename = workspace.state()
+    expect(afterRename).toMatchObject({ dirty: false, busy: false })
+    expect(afterRename.error).toContain("AccessDenied")
+    expect(afterRename.pendingView).toBeDefined()
     expect(yield* workspace.execute(rename)).toBe(false)
 
     failRefresh = false
