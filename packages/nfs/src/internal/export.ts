@@ -128,11 +128,8 @@ export type InvalidFilehandleReason = "Malformed" | "Expired" | "Stale"
 /** @internal */
 export class InvalidFilehandleError extends Data.TaggedError("InvalidFilehandleError")<{
   readonly reason: InvalidFilehandleReason
-}> {
-  constructor(reason: InvalidFilehandleReason) {
-    super({ reason })
-  }
-}
+  readonly cause?: Vfs.VfsError
+}> {}
 
 /** @internal */
 export type InvalidNameReason = "Empty" | "TooLong" | "ForbiddenByte" | "Encoding" | "Reserved"
@@ -217,17 +214,20 @@ export const makeExport = (volume: ExportVolume, caller: Vfs.Caller, limits: Exp
   // A key the volume did not mint, a forged tag included, is not a handle. One from another volume or epoch expires
   // when handles are volatile (RFC 8881 Section 4.2.3); a persistent handle that names nothing is stale (Section
   // 4.2.2), like one whose object is gone.
-  const filehandleFailure = (error: Vfs.VfsError): InvalidFilehandleError | Vfs.VfsError =>
-    error.code === "InvalidReference"
-      ? new InvalidFilehandleError("Malformed")
-      : error.code === "ForeignReference"
-      ? new InvalidFilehandleError(persistentHandles ? "Stale" : "Expired")
-      : error
+  const filehandleFailure = (error: Vfs.VfsError): InvalidFilehandleError | Vfs.VfsError => {
+    if (error.code === "InvalidReference") return new InvalidFilehandleError({ reason: "Malformed", cause: error })
+
+    if (error.code === "ForeignReference") {
+      return new InvalidFilehandleError({ reason: persistentHandles ? "Stale" : "Expired", cause: error })
+    }
+
+    return error
+  }
 
   const resolve = (handle: Uint8Array): Effect.Effect<Vfs.ObjectReference, InvalidFilehandleError | Vfs.VfsError> =>
     Effect.suspend(() => {
       if (handle.length !== HANDLE_BYTES || handle[0] !== HANDLE_VERSION) {
-        return Effect.fail(new InvalidFilehandleError("Malformed"))
+        return Effect.fail(new InvalidFilehandleError({ reason: "Malformed" }))
       }
 
       const key = {
