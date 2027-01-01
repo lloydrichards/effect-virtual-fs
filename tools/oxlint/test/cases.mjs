@@ -322,6 +322,52 @@ export const ruleCases = {
     valid: ["const result = item?.value"],
     invalid: ["const result = item!.value"]
   },
+  "typescript/no-unsafe-assignment": {
+    valid: ["const data: unknown = JSON.parse('{}')"],
+    invalid: ["const data = JSON.parse('{}')"]
+  },
+  "typescript/no-unsafe-argument": {
+    valid: ["declare function read(id: string): void; read(\"key\")"],
+    invalid: ["declare function read(id: string): void; read(JSON.parse('{}'))"]
+  },
+  "typescript/no-unsafe-call": {
+    valid: ["declare const run: () => void; run()"],
+    invalid: ["JSON.parse('{}')()"]
+  },
+  "typescript/no-unsafe-member-access": {
+    valid: ["declare const data: { id: string }; data.id"],
+    invalid: ["JSON.parse('{}').id"]
+  },
+  "typescript/no-unsafe-return": {
+    valid: ["function read(): unknown { return JSON.parse('{}') }"],
+    invalid: ["function read() { return JSON.parse('{}') }"]
+  },
+  "typescript/switch-exhaustiveness-check": {
+    valid: [
+      "declare const state: \"open\" | \"closed\"; switch(state){ case \"open\": break; case \"closed\": break }"
+    ],
+    invalid: ["declare const state: \"open\" | \"closed\"; switch(state){ case \"open\": break }"]
+  },
+  "typescript/use-unknown-in-catch-callback-variable": {
+    valid: ["Promise.resolve().catch((cause: unknown) => String(cause))"],
+    invalid: ["Promise.resolve().catch(cause => String(cause))"]
+  },
+  "typescript/only-throw-error": {
+    valid: ["throw new Error(\"unavailable\")"],
+    invalid: ["throw \"unavailable\""]
+  },
+  "typescript/prefer-promise-reject-errors": {
+    valid: ["Promise.reject(new Error(\"unavailable\"))"],
+    invalid: ["Promise.reject(\"unavailable\")"]
+  },
+  "typescript/no-unsafe-function-type": {
+    valid: ["type Handler = (id: string) => void"],
+    invalid: ["type Handler = Function"]
+  },
+  "typescript/no-require-imports": {
+    valid: ["import { readFile } from \"node:fs\""],
+    invalid: ["const fs = require(\"node:fs\")"]
+  },
   "anti-slop/no-reduce-accumulator-copy": {
     valid: [
       "const result = [1, 2].reduce((acc, value) => { acc.push(value); return acc }, [])",

@@ -32,12 +32,13 @@ const enabledRules = [...new Set([...customRules(policy), ...customRules(boundar
 assert.deepEqual(
   Object.keys(ruleCases).sort((a, b) => a.localeCompare(b)),
   enabledRules.sort((a, b) => a.localeCompare(b)),
-  "Every enabled custom rule needs accepted and rejected fixtures"
+  "Every custom or registered rule needs accepted and rejected fixtures"
 )
 
-const parseReport = (result, file) => {
+const parseReport = (result, file, expectedFiles = 1) => {
   assert(result.exitCode === 0 || result.exitCode === 1, `Oxlint crashed for ${file}: ${result.stderr.toString()}`)
   const report = JSON.parse(result.stdout.toString())
+  assert.equal(report.number_of_files, expectedFiles, `Unexpected file count for ${file}`)
   assert(Array.isArray(report.diagnostics), `Oxlint did not return diagnostics for ${file}`)
   assert.equal(
     result.exitCode,
@@ -70,8 +71,10 @@ try {
     await writeFile(configPath, JSON.stringify(config))
     const code = rule.replace("/", "(") + ")"
 
+    assert.deepEqual(Object.keys(cases).sort(), ["invalid", "valid"], `${rule} needs both fixture groups`)
+
     for (const [kind, sources] of Object.entries(cases)) {
-      assert(sources.length > 0, `${rule} needs ${kind} fixtures`)
+      assert(Array.isArray(sources) && sources.length > 0, `${rule} needs ${kind} fixtures`)
 
       for (const [index, fixture] of sources.entries()) {
         const source = typeof fixture === "string" ? fixture : fixture.source
@@ -80,6 +83,7 @@ try {
 
         const result = Bun.spawnSync([
           oxlint,
+          ...(rule.startsWith("typescript/") ? ["--type-aware"] : []),
           "--config",
           configPath,
           "--disable-nested-config",
@@ -158,7 +162,7 @@ Stream.withSpan("scope")
   assert.deepEqual(participation.stdout.toString().trim().split("\n").sort(), [...lintedFiles].sort())
 
   const scopedResult = Bun.spawnSync([...scopeOptions, "--format", "json", ...paths], { cwd: directory })
-  const scopedDiagnostics = parseReport(scopedResult, "package tracing scope")
+  const scopedDiagnostics = parseReport(scopedResult, "package tracing scope", lintedFiles.length)
   assert.deepEqual(
     scopedDiagnostics
       .filter(({ code }) => code === "anti-slop-effect(no-package-spans)")
@@ -172,9 +176,9 @@ Stream.withSpan("scope")
 
 await checkCustomLintIntegration()
 
-console.log(`Custom lint policy passed: ${enabledRules.length} rules, ${fixtures} isolated fixtures.`)
+console.log(`Lint policy passed: ${enabledRules.length} rules, ${fixtures} isolated fixtures.`)
 
-// Type-aware fixtures live under the workspace so their Effect imports resolve.
+// Tag fixtures live under the workspace so their Effect imports resolve.
 const cache = path.join(root, ".cache")
 
 await mkdir(cache, { recursive: true })
