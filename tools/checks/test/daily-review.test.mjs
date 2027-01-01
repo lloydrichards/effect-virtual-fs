@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test"
+import { isLock, isScan } from "../daily-review-inputs.mjs"
 import { checkPatch, directDependencies, libraryFindings, select, updatesFor } from "../daily-review.mjs"
 
+/** @import { Lock, Scan } from "../daily-review-inputs.mjs" */
+
 test("checks a locked external version once across owners and skips workspace, alias and preview pins", () => {
+  /** @satisfies {typeof Lock.Type} */
   const lock = {
     workspaces: {
       "": { devDependencies: { effect: "^4", "typescript-js": "npm:typescript@5.9.3" } },
@@ -19,6 +23,7 @@ test("checks a locked external version once across owners and skips workspace, a
     }
   }
 
+  expect(isLock(lock)).toBe(true)
   expect(directDependencies(lock)).toEqual([{ name: "effect", current: "4.2.1", owners: [".", "packages/memory"] }])
 })
 
@@ -54,6 +59,7 @@ test("counts each library function once across Fallow thresholds and excludes te
 })
 
 test("selects one update and rotates manageable functions deterministically", () => {
+  /** @satisfies {typeof Scan.Type} */
   const scan = {
     checked: 2,
     unavailable: [],
@@ -62,12 +68,13 @@ test("selects one update and rotates manageable functions deterministically", ()
       { name: "effect", current: "4.2.1", latest: "4.2.2" }
     ],
     findings: [
-      { path: "large", lines: 101, cognitive: 100 },
-      { path: "second", lines: 20, cognitive: 20 },
-      { path: "first", lines: 100, cognitive: 21 }
+      { path: "large", name: "walk", line: 5, lines: 101, cognitive: 100 },
+      { path: "second", name: "write", line: 12, lines: 20, cognitive: 20 },
+      { path: "first", name: "read", line: 3, lines: 100, cognitive: 21 }
     ]
   }
 
+  expect(isScan(scan)).toBe(true)
   expect(select(scan, 0)).toMatchObject({ update: { name: "effect" }, review: { path: "first" } })
   expect(select(scan, 1)).toMatchObject({ review: { path: "second" } })
   expect(select({ ...scan, findings: [] }).review).toBeNull()

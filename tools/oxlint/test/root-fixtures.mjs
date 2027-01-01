@@ -7,14 +7,18 @@ import path from "node:path"
 
 const root = path.resolve(import.meta.dirname, "../../..")
 
-// Oxlint omits the rule code for unused suppression directives.
+export const diagnosticFields = {
+  filename: Schema.String,
+  severity: Schema.String,
+  message: Schema.String
+}
+
 const isReport = Schema.is(Schema.Struct({
   number_of_files: Schema.Int,
   diagnostics: Schema.Array(Schema.Struct({
-    filename: Schema.String,
-    severity: Schema.String,
-    code: Schema.optionalKey(Schema.String),
-    message: Schema.String
+    ...diagnosticFields,
+    // Oxlint omits the rule code for unused suppression directives.
+    code: Schema.optionalKey(Schema.String)
   }))
 }))
 

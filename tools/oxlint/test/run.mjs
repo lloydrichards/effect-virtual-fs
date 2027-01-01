@@ -10,6 +10,7 @@ import coverage from "../coverage.json" with { type: "json" }
 
 import { ruleCases } from "./cases.mjs"
 import { checkCustomLintIntegration } from "./integration.mjs"
+import { diagnosticFields } from "./root-fixtures.mjs"
 
 const root = path.resolve(import.meta.dirname, "../../..")
 
@@ -43,8 +44,8 @@ assert.deepEqual(
 const isReport = Schema.is(Schema.Struct({
   number_of_files: Schema.Int,
   diagnostics: Schema.Array(Schema.Struct({
+    ...diagnosticFields,
     code: Schema.String,
-    filename: Schema.String,
     labels: Schema.NonEmptyArray(Schema.Struct({ span: Schema.Struct({ line: Schema.Int }) }))
   }))
 }))
