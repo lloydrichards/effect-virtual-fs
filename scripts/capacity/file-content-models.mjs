@@ -1,3 +1,4 @@
+/// <reference types="node" />
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
@@ -9,6 +10,16 @@ const kib = 1_024
 
 const mib = 1_024 * kib
 
+/**
+ * @template Contents
+ * @typedef {{
+ *   make: (size: number) => Contents,
+ *   write: (bytes: Contents, position: number, input: Uint8Array) => { contents: Contents, allocated: number, copied: number },
+ *   export: (bytes: Contents) => Uint8Array
+ * }} Model
+ */
+
+/** @type {Model<Uint8Array>} */
 const dense = {
   make: (size) => new Uint8Array(size),
   write(bytes, position, input) {
@@ -21,6 +32,10 @@ const dense = {
   export: (bytes) => bytes.slice()
 }
 
+/**
+ * @param {number} pageSize
+ * @returns {Model<{ size: number, pages: Uint8Array[] }>}
+ */
 const paged = (pageSize) => ({
   make: (size) => ({
     size,
@@ -65,10 +80,17 @@ const paged = (pageSize) => ({
   }
 })
 
-const models = { dense, "pages-4k": paged(4 * kib), "pages-64k": paged(64 * kib) }
-
-const trial = (model, scenario, sizeMiB) => {
-  const storage = models[model]
+/**
+ * @template Contents
+ * @param {Model<Contents>} storage
+ */
+const trial = (storage) =>
+/**
+ * @param {string} model
+ * @param {string} scenario
+ * @param {number} sizeMiB
+ */
+(model, scenario, sizeMiB) => {
   const partial = scenario === "partial"
   const input = new Uint8Array(partial ? 4 * kib : mib).fill(7)
   const initialSize = partial ? sizeMiB * mib : 0
@@ -98,6 +120,7 @@ const trial = (model, scenario, sizeMiB) => {
   const exportPeakRssBytes = process.resourceUsage().maxRSS * kib
 
   assert.equal(exported.length, sizeMiB * mib)
+  /** @param {Uint8Array} bytes */
   const hash = (bytes) => createHash("sha256").update(bytes).digest("hex")
   const digest = hash(exported)
 
@@ -125,9 +148,12 @@ const trial = (model, scenario, sizeMiB) => {
   }
 }
 
+const models = { dense: trial(dense), "pages-4k": trial(paged(4 * kib)), "pages-64k": trial(paged(64 * kib)) }
+
 if (process.argv[2] === "--worker") {
   const [, , , model, scenario, size] = process.argv
-  process.stdout.write(JSON.stringify(trial(model, scenario, Number(size))) + "\n")
+  assert.ok(model === "dense" || model === "pages-4k" || model === "pages-64k")
+  process.stdout.write(JSON.stringify(models[model](model, scenario, Number(size))) + "\n")
 } else {
   const output = process.argv[2]
   assert.ok(output, "Usage: bun scripts/capacity/file-content-models.mjs output.json")

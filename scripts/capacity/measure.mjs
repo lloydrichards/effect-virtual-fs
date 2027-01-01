@@ -1,6 +1,7 @@
+/// <reference types="node" />
 /* eslint-disable effecttsgo/global-date -- Native process APIs keep measurement and JSON output outside the measured Effect workload. */
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto"
-import { ByteSize, Deferred, Effect, Fiber, Result, Schema, Stream } from "effect"
+import { ByteSize, Deferred, Effect, Fiber, Result, Schema, Stream, Struct } from "effect"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
@@ -30,8 +31,12 @@ const scenarios = [
 
 const memory = () => process.memoryUsage()
 
+const gc = global.gc ?? (() => assert.fail("Capacity workers require --expose-gc"))
+
+/** @type {NodeJS.MemoryUsage[]} */
 const samples = []
 
+/** @type {Array<{name: string, elapsedMs: number}>} */
 const phases = []
 
 const sample = () => samples.push(memory())
@@ -71,6 +76,7 @@ const quotas = {
   maxWatchEvents: 256
 }
 
+/** @satisfies {Vfs.WriteFileOptions} */
 const writeOptions = { access: "write", create: "ifMissing", truncate: true }
 
 const largeFileCount = 10_000
@@ -108,6 +114,7 @@ const largeDeltaLimits = {
   maxInheritedRecords: largeFileCount + 1 - editsPerSide
 }
 
+/** @param {Record<string, number | bigint>} policy */
 const policyNumbers = (policy) => Object.fromEntries(Object.entries(policy).map(([key, value]) => [key, Number(value)]))
 
 const expectLimit = Effect.fnUntraced(
@@ -273,6 +280,7 @@ const workload = Effect.fnUntraced(/** @param {string} scenario */ function*(sce
     const block = new Uint8Array(kind === "partial" ? 4096 : 1024 * 1024).fill(7)
 
     if (kind === "partial") yield* file.truncate(BigInt(target))
+    /** @type {number[]} */
     const latencies = []
     yield* phase(
       kind,
@@ -315,7 +323,7 @@ const workload = Effect.fnUntraced(/** @param {string} scenario */ function*(sce
         }
       })
     )
-    global.gc()
+    gc()
     const populatedMemory = memory()
     const count = yield* phase("walk", Stream.runCount(caller.walk("/")))
     assert.equal(count, size)
@@ -333,6 +341,7 @@ const workload = Effect.fnUntraced(/** @param {string} scenario */ function*(sce
 
       if (Result.isFailure(deltaResult)) {
         assert.equal(size, 10000)
+        assert.ok(Schema.is(Vfs.VfsError)(deltaResult.failure))
         assert.equal(deltaResult.failure.code, "LimitExceeded")
         assert.equal(deltaResult.failure.field, "identityBytes")
 
@@ -356,7 +365,7 @@ const workload = Effect.fnUntraced(/** @param {string} scenario */ function*(sce
       const reader = yield* restored.caller()
       assert.deepEqual(yield* reader.readFile("/f0"), new Uint8Array([1]))
       assert.deepEqual(yield* reader.readFile("/f1"), new Uint8Array([2]))
-      global.gc()
+      gc()
       sample()
     }
 
@@ -418,6 +427,7 @@ const workload = Effect.fnUntraced(/** @param {string} scenario */ function*(sce
     yield* caller.writeFile("/f", new Uint8Array(4096), writeOptions)
     let succeeded = 0
     let rejected = 0
+    /** @type {number[]} */
     const latencies = []
     yield* phase(
       "competing-operations",
@@ -425,11 +435,12 @@ const workload = Effect.fnUntraced(/** @param {string} scenario */ function*(sce
         Effect.gen(function*() {
           const start = performance.now()
 
-          const result = yield* Effect.result(
-            index % 4 === 0
-              ? caller.writeFile("/f", new Uint8Array(4096).fill(index % 256), writeOptions)
-              : caller.readFile("/f")
-          )
+          /** @type {Effect.Effect<Vfs.ObjectReference | Uint8Array, Vfs.FsFailure>} */
+          const operation = index % 4 === 0
+            ? caller.writeFile("/f", new Uint8Array(4096).fill(index % 256), writeOptions)
+            : caller.readFile("/f")
+
+          const result = yield* Effect.result(operation)
 
           latencies.push(performance.now() - start)
 
@@ -439,7 +450,10 @@ const workload = Effect.fnUntraced(/** @param {string} scenario */ function*(sce
           } else {
             succeeded++
 
-            if (index % 4 !== 0) assert.equal(result.success.length, 4096)
+            if (index % 4 !== 0) {
+              assert.ok(result.success instanceof Uint8Array)
+              assert.equal(result.success.length, 4096)
+            }
           }
 
           sample()
@@ -485,21 +499,21 @@ if (process.argv[2] === "--worker") {
   samples.length = 0
   phases.length = 0
   await setImmediate()
-  global.gc()
+  gc()
   await setImmediate()
-  global.gc()
+  gc()
   const baseline = memory()
   const start = performance.now()
   const facts = await Effect.runPromise(workload(scenario).pipe(Effect.scoped, Effect.provide(NodeCrypto.layer)))
   const elapsedMs = performance.now() - start
   await setImmediate()
-  global.gc()
+  gc()
   await setImmediate()
-  global.gc()
+  gc()
   const afterCleanup = memory()
 
   const sampledPeak = Object.fromEntries(
-    Object.keys(baseline).map((key) => [key, Math.max(baseline[key], ...samples.map((s) => s[key]))])
+    Struct.keys(baseline).map((key) => [key, Math.max(baseline[key], ...samples.map((s) => s[key]))])
   )
 
   console.log(
@@ -538,6 +552,11 @@ if (process.argv[2] === "--worker") {
   }
 
   const commit = spawnSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim()
+
+  /** @type {unknown} */
+  const effect = JSON.parse(readFileSync(new URL("../../node_modules/effect/package.json", import.meta.url), "utf8"))
+  assert.ok(Schema.is(Schema.Struct({ version: Schema.String }))(effect))
+
   writeFileSync(
     output,
     JSON.stringify(
@@ -563,8 +582,7 @@ if (process.argv[2] === "--worker") {
         ),
         node: process.version,
         bun: process.versions.bun,
-        effect:
-          JSON.parse(readFileSync(new URL("../../node_modules/effect/package.json", import.meta.url), "utf8")).version,
+        effect: effect.version,
         platform: process.platform,
         arch: process.arch,
         cpu: cpus()[0].model,
