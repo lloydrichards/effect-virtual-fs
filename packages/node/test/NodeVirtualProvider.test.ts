@@ -8,6 +8,7 @@ import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Scope from "effect/Scope"
+import assert from "node:assert/strict"
 import { constants } from "node:fs"
 import { constants as osConstants } from "node:os"
 import { setImmediate } from "node:timers/promises"
@@ -48,7 +49,7 @@ const error = (code: string, syscall?: string, path?: string) => {
 
   if (path !== undefined) expected.path = path
 
-  return expect.objectContaining(expected)
+  return expected
 }
 
 describe("direct Node provider", () => {
@@ -89,8 +90,8 @@ describe("direct Node provider", () => {
     provider.symlinkSync("/missing", "/dangling")
 
     expect(provider.readFileSync("/alias", "utf8")).toBe("bytes")
-    expect(() => provider.readFileSync("/directory")).toThrow(error("EISDIR", "read", "/directory"))
-    expect(() => provider.readFileSync("/dangling")).toThrow(error("ENOENT", "open", "/dangling"))
+    assert.throws(() => provider.readFileSync("/directory"), error("EISDIR", "read", "/directory"))
+    assert.throws(() => provider.readFileSync("/dangling"), error("ENOENT", "open", "/dangling"))
   })
   it("should bind overlays to their existing engine", async () => {
     const { volume, provider, scope } = await make()
@@ -116,14 +117,14 @@ describe("direct Node provider", () => {
 
     expect(handle.readFileSync("utf8")).toBe("new")
     expect(provider.readlinkSync("/alias")).toBe("/file")
-    expect(() => provider.writeFileSync("/", "invalid")).toThrow(error("EISDIR", "open", "/"))
+    assert.throws(() => provider.writeFileSync("/", "invalid"), error("EISDIR", "open", "/"))
     handle.closeSync()
   })
   it("should retain the committed prefix when default overwrite exceeds the volume limit", async () => {
     const { provider } = await make(undefined, { execution: "sync", maxBytes: ByteSize.bytes(3) })
     provider.writeFileSync("/file", "old")
 
-    expect(() => provider.writeFileSync("/file", "new payload")).toThrow(error("ENOSPC", "write", "/file"))
+    assert.throws(() => provider.writeFileSync("/file", "new payload"), error("ENOSPC", "write", "/file"))
     expect(provider.readFileSync("/file", "utf8")).toBe("new")
   })
   it("should decode numeric flags without implicit creation or truncation", async () => {
@@ -133,17 +134,17 @@ describe("direct Node provider", () => {
     handle.writeSync(Buffer.from("X"))
     handle.closeSync()
     expect(provider.readFileSync("/file", "utf8")).toBe("Xbc")
-    expect(() => provider.openSync("/absent", constants.O_WRONLY)).toThrow(error("ENOENT", "open", "/absent"))
+    assert.throws(() => provider.openSync("/absent", constants.O_WRONLY), error("ENOENT", "open", "/absent"))
     const created = provider.openSync("/new", constants.O_RDONLY | constants.O_CREAT)
     expect(created.readFileSync("utf8")).toBe("")
-    expect(() => created.writeSync(Buffer.from("x"))).toThrow(error("EBADF"))
+    assert.throws(() => created.writeSync(Buffer.from("x")), error("EBADF"))
     created.closeSync()
-    expect(() => provider.openSync("/file", "wx")).toThrow(error("EEXIST"))
+    assert.throws(() => provider.openSync("/file", "wx"), error("EEXIST"))
     expect(provider.readFileSync("/file", "utf8")).toBe("Xbc")
   })
   it.each([0x40000000, 3, -1, 2 ** 32, "bad"])("should reject unsupported flags %s before mutation", async (flags) => {
     const { provider } = await make()
-    expect(() => provider.openSync("/new", flags)).toThrow(error("EINVAL", "open"))
+    assert.throws(() => provider.openSync("/new", flags), error("EINVAL", "open"))
     await expect(provider.open("/new", flags)).rejects.toMatchObject({ code: "EINVAL" })
     await setImmediate()
     expect(provider.existsSync("/new")).toBe(false)
@@ -154,14 +155,14 @@ describe("direct Node provider", () => {
     provider.writeFileSync("/dir/file", "x")
     provider.symlinkSync("dir", "/parent")
     provider.symlinkSync("dir/file", "/link")
-    expect(() => provider.openSync("/link", constants.O_NOFOLLOW)).toThrow(error("ELOOP"))
+    assert.throws(() => provider.openSync("/link", constants.O_NOFOLLOW), error("ELOOP"))
     const file = provider.openSync("/parent/file", constants.O_NOFOLLOW)
     expect(file.readFileSync("utf8")).toBe("x")
     file.closeSync()
-    expect(() => provider.openSync("/dir/file", constants.O_DIRECTORY)).toThrow(error("ENOTDIR"))
+    assert.throws(() => provider.openSync("/dir/file", constants.O_DIRECTORY), error("ENOTDIR"))
     const dir = provider.openSync("/dir", constants.O_DIRECTORY)
     expect(dir.statSync().isDirectory()).toBe(true)
-    expect(() => dir.readSync(Buffer.alloc(1))).toThrow(error("EISDIR"))
+    assert.throws(() => dir.readSync(Buffer.alloc(1)), error("EISDIR"))
     dir.closeSync()
     expect(provider.readlinkSync("/link")).toBe("dir/file")
     expect(provider.realpathSync("/parent/file")).toBe("/dir/file")
@@ -178,7 +179,7 @@ describe("direct Node provider", () => {
     expect(handle.position).toBe(2)
     expect(handle.readSync(out, 0, 2, 0x7fffffffffffffffn)).toBe(0)
     expect(handle.position).toBe(2)
-    expect(() => handle.readSync(out, 0, 2, 0x8000000000000000n)).toThrow(error("EINVAL"))
+    assert.throws(() => handle.readSync(out, 0, 2, 0x8000000000000000n), error("EINVAL"))
     handle.writeSync(Buffer.from("X"), 0, 1, 5)
     expect(handle.position).toBe(2)
     handle.truncateSync(1)
@@ -267,10 +268,10 @@ describe("direct Node provider", () => {
     const { provider } = await make()
     provider.writeFileSync("/file", "abc")
     const handle = provider.openSync("/file", "r+")
-    expect(() => handle.writeSync(Buffer.from("X"), 0, 2)).toThrow(error("EINVAL"))
-    expect(() => handle.writeSync(Buffer.from("X"), 0, 1, -2)).toThrow(error("EINVAL"))
+    assert.throws(() => handle.writeSync(Buffer.from("X"), 0, 2), error("EINVAL"))
+    assert.throws(() => handle.writeSync(Buffer.from("X"), 0, 1, -2), error("EINVAL"))
     // SAFETY: Deliberately malformed vector input tests validation before any write.
-    expect(() => handle.writevSync([Buffer.from("X"), null as never])).toThrow(error("EINVAL"))
+    assert.throws(() => handle.writevSync([Buffer.from("X"), null as never]), error("EINVAL"))
     expect(provider.readFileSync("/file", "utf8")).toBe("abc")
     handle.closeSync()
   })
@@ -285,7 +286,7 @@ describe("direct Node provider", () => {
     expect(handle.writevSync([Buffer.from("abc"), Buffer.from("d")])).toBe(3)
     expect(handle.position).toBe(3)
     expect(provider.readFileSync("/file", "utf8")).toBe("abc")
-    expect(() => handle.writevSync([Buffer.from("d")])).toThrow(error(code))
+    assert.throws(() => handle.writevSync([Buffer.from("d")]), error(code))
 
     handle.position = 1
     const buffers = [Buffer.from("XYZ"), Buffer.from("!")]
@@ -310,8 +311,8 @@ describe("direct Node provider", () => {
     expect((await Effect.runPromise(volume.usage)).usedBytes).toBe(6n)
     handle.closeSync()
     expect((await Effect.runPromise(volume.usage)).usedBytes).toBe(3n)
-    expect(() => handle.statSync()).toThrow(error("EBADF"))
-    expect(() => handle.closeSync()).toThrow(error("EBADF"))
+    assert.throws(() => handle.statSync(), error("EBADF"))
+    assert.throws(() => handle.closeSync(), error("EBADF"))
   })
   it("should finalize handles and reject use after the provider scope closes", async () => {
     const { provider, volume, scope } = await make()
@@ -320,8 +321,8 @@ describe("direct Node provider", () => {
     provider.unlinkSync("/file")
     await Effect.runPromise(Scope.close(scope, Exit.void))
     expect(handle.closed).toBe(true)
-    expect(() => handle.readSync(Buffer.alloc(1))).toThrow(error("EBADF"))
-    expect(() => provider.mkdirSync("/later")).toThrow(error("EBADF"))
+    assert.throws(() => handle.readSync(Buffer.alloc(1)), error("EBADF"))
+    assert.throws(() => provider.mkdirSync("/later"), error("EBADF"))
     expect((await Effect.runPromise(volume.usage)).usedBytes).toBe(0n)
   })
   it("should preserve bigint metadata and no-follow directory kinds", async () => {
@@ -364,9 +365,9 @@ describe("direct Node provider", () => {
     )
 
     const longPath = "/restricted/" + "a".repeat(256)
-    expect(() => guest.statSync(longPath)).toThrow(error("ENAMETOOLONG", "stat", longPath))
-    expect(() => guest.statSync("/restricted/file")).toThrow(error("EACCES", "stat", "/restricted/file"))
-    expect(() => provider.statSync("/dangling")).toThrow(error("ENOENT", "stat", "/dangling"))
+    assert.throws(() => guest.statSync(longPath), error("ENAMETOOLONG", "stat", longPath))
+    assert.throws(() => guest.statSync("/restricted/file"), error("EACCES", "stat", "/restricted/file"))
+    assert.throws(() => provider.statSync("/dangling"), error("ENOENT", "stat", "/dangling"))
     expect(provider.lstatSync("/dangling").isSymbolicLink()).toBe(true)
   })
   it("should preserve link following and denied searches when checking existence", async () => {
@@ -476,7 +477,7 @@ describe("direct Node provider", () => {
       caller: { identity: { uid: 1000, gid: 1000, groups: [], privileged: false }, umask: 0o077 }
     })
 
-    expect(() => provider.writeFileSync("/file", "x")).toThrow(error("EACCES"))
+    assert.throws(() => provider.writeFileSync("/file", "x"), error("EACCES"))
   })
   it("should preserve restricted listing errors for a readable directory without search permission", async () => {
     const { provider, scope, volume } = await make()
@@ -491,11 +492,12 @@ describe("direct Node provider", () => {
     )
 
     expect(provider.readdirSync("/directory")).toEqual(["file"])
-    expect(() => guest.readdirSync("/directory")).toThrow(error("EACCES", "scandir", "/directory"))
-    expect(() => guest.readdirSync("/directory", { withFileTypes: true })).toThrow(
+    assert.throws(() => guest.readdirSync("/directory"), error("EACCES", "scandir", "/directory"))
+    assert.throws(
+      () => guest.readdirSync("/directory", { withFileTypes: true }),
       error("EACCES", "scandir", "/directory")
     )
-    expect(() => guest.readdirSync("/directory", { recursive: true })).toThrow(error("EACCES", "scandir", "/directory"))
+    assert.throws(() => guest.readdirSync("/directory", { recursive: true }), error("EACCES", "scandir", "/directory"))
   })
   it("should list typed recursive entries without following directory symlinks", async () => {
     const { provider } = await make()
@@ -586,7 +588,7 @@ describe("direct Node provider", () => {
         () => handle.truncateSync(),
         () => handle.writeSync(Buffer.from("bad"))
       ]
-    ) expect(mutation).toThrow(error("EROFS"))
+    ) assert.throws(mutation, error("EROFS"))
     expect(provider.readFileSync("/file", "utf8")).toBe("x")
     owner.writeFileSync("/file", "owner")
     expect(handle.readFileSync("utf8")).toBe("owner")
@@ -594,13 +596,13 @@ describe("direct Node provider", () => {
   })
   it("should reject byte paths, lossy text and unrepresentable names", async () => {
     const { provider, caller } = await make()
-    expect(() => provider.writeFileSync("/bad\ud800", "x")).toThrow(error("EINVAL"))
+    assert.throws(() => provider.writeFileSync("/bad\ud800", "x"), error("EINVAL"))
     // SAFETY: Buffer paths are deliberately unsupported at the provider boundary.
-    expect(() => provider.statSync(Buffer.from("/") as never)).toThrow(error("EINVAL"))
+    assert.throws(() => provider.statSync(Buffer.from("/") as never), error("EINVAL"))
     const raw = Effect.runSync(BytePath.fromBytes(new Uint8Array([47, 255])))
     await Effect.runPromise(caller.writeFile(raw, Buffer.from("x"), { access: "write", create: "exclusive" }))
-    expect(() => provider.readdirSync("/")).toThrow(error("EILSEQ"))
-    expect(() => provider.readdirSync("/", { encoding: "buffer" })).toThrow(error("EILSEQ"))
+    assert.throws(() => provider.readdirSync("/"), error("EILSEQ"))
+    assert.throws(() => provider.readdirSync("/", { encoding: "buffer" }), error("EILSEQ"))
   })
   it("should implement derived operations and reject unsupported hooks", async () => {
     const { provider } = await make()
@@ -613,8 +615,8 @@ describe("direct Node provider", () => {
       code: "EEXIST"
     })
     expect(provider.readdirSync("/", { recursive: true })).toEqual(expect.arrayContaining(["copy", "dir", "dir/file"]))
-    expect(() => provider.watch()).toThrow(error("ENOSYS"))
-    expect(() => provider.watchAsync()).toThrow(error("ENOSYS"))
+    assert.throws(() => provider.watch(), error("ENOSYS"))
+    assert.throws(() => provider.watchAsync(), error("ENOSYS"))
     const handle = provider.openSync("/copy")
     expect(handle).not.toHaveProperty("fd")
 
@@ -643,7 +645,7 @@ describe("direct Node provider", () => {
   })
   it("should preserve common namespace failures through both primitive pairs", async () => {
     const { provider } = await make()
-    expect(() => provider.writeFileSync("/missing/file", "x")).toThrow(error("ENOENT"))
+    assert.throws(() => provider.writeFileSync("/missing/file", "x"), error("ENOENT"))
     await provider.mkdir("/tree/child", { recursive: true })
     await expect(provider.rmdir("/tree")).rejects.toMatchObject({ code: "ENOTEMPTY" })
     await provider.writeFile("/tree/file", "data")
@@ -665,9 +667,9 @@ describe("direct Node provider", () => {
     await provider.rename("/tree/hard", "/moved")
     expect(await provider.exists("/moved")).toBe(true)
     provider.symlinkSync("loop", "/loop")
-    expect(() => provider.statSync("/loop")).toThrow(error("ELOOP"))
-    expect(() => provider.writeFileSync("/tree", "x")).toThrow(error("EISDIR"))
-    expect(() => provider.openSync("/tree/file/child")).toThrow(error("ENOTDIR"))
+    assert.throws(() => provider.statSync("/loop"), error("ELOOP"))
+    assert.throws(() => provider.writeFileSync("/tree", "x"), error("EISDIR"))
+    assert.throws(() => provider.openSync("/tree/file/child"), error("ENOTDIR"))
   })
 
   it("should validate data and encoding before truncation and honor creation umask", async () => {
@@ -675,16 +677,16 @@ describe("direct Node provider", () => {
     provider.writeFileSync("/file", "keep")
     expect(provider.statSync("/file").mode).toBe(0o100600)
     // SAFETY: Invalid native input must be rejected before opening a writable handle.
-    expect(() => provider.writeFileSync("/file", "erase", "invalid" as never)).toThrow(error("EINVAL"))
+    assert.throws(() => provider.writeFileSync("/file", "erase", "invalid" as never), error("EINVAL"))
     // SAFETY: Test runtime validation rather than the TypeScript caller contract.
-    expect(() => provider.writeFileSync("/new", 42 as never)).toThrow(error("EINVAL"))
+    assert.throws(() => provider.writeFileSync("/new", 42 as never), error("EINVAL"))
     expect(provider.existsSync("/new")).toBe(false)
     expect(provider.readFileSync("/file", "utf8")).toBe("keep")
   })
   it("should finish failed writes before returning, including helper truncation already performed", async () => {
     const { provider, volume } = await make(undefined, { execution: "sync", maxFileBytes: ByteSize.bytes(2) })
     provider.writeFileSync("/file", "ok")
-    expect(() => provider.writeFileSync("/file", "too long")).toThrow(error("EFBIG", "write"))
+    assert.throws(() => provider.writeFileSync("/file", "too long"), error("EFBIG", "write"))
     expect(provider.readFileSync("/file", "utf8")).toBe("to")
     await setImmediate()
     expect(provider.readFileSync("/file", "utf8")).toBe("to")
@@ -701,8 +703,8 @@ describe("direct Node provider", () => {
     writes[0] = Buffer.from("X")
 
     if (mode === "sync") {
-      expect(() => handle.readvSync(reads)).toThrow(error("EINVAL", "readv"))
-      expect(() => handle.writevSync(writes)).toThrow(error("EINVAL", "writev"))
+      assert.throws(() => handle.readvSync(reads), error("EINVAL", "readv"))
+      assert.throws(() => handle.writevSync(writes), error("EINVAL", "writev"))
     } else {
       await expect(handle.readv(reads)).rejects.toMatchObject({ code: "EINVAL", syscall: "readv" })
       await expect(handle.writev(writes)).rejects.toMatchObject({ code: "EINVAL", syscall: "writev" })
