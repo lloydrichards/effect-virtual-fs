@@ -14,6 +14,7 @@ import {
   Predicate,
   Queue,
   Scheduler,
+  Schema,
   Scope,
   Stream
 } from "effect"
@@ -482,7 +483,7 @@ const renameFixture = Effect.gen(function*() {
 
 // A live volume whose store answers every commit with the given effect.
 const answering = Effect.fnUntraced(
-  function*(commit: Effect.Effect<LiveVolume.CommitOutcome>, maxImageBytes = MAX_IMAGE_BYTES) {
+  function*(commit: Effect.Effect<LiveVolume.CommitOutcome>, maxImageBytes: ByteSize.ByteSize = MAX_IMAGE_BYTES) {
     let commits = 0
     const image = yield* LiveVolume.prepareEmptyImage()
 
@@ -1421,12 +1422,9 @@ describe("storage images", () => {
 
   const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes)
 
-  const runtimeFields = (image: Uint8Array): { readonly epoch: string; readonly keySecret: string } => {
-    const [header] = text(image).split("\n", 1)
-    assert.isDefined(header)
-
-    return JSON.parse(header).runtime
-  }
+  const RuntimeHeader = Schema.fromJsonString(Schema.Struct({
+    runtime: Schema.Struct({ epoch: Schema.String, keySecret: Schema.String })
+  }))
 
   const edited = (image: Uint8Array, from: string, to: string) => {
     const source = text(image)
@@ -1704,11 +1702,13 @@ describe("storage images", () => {
             const { session, initial, lastCommit } = yield* committing(yield* LiveVolume.prepareEmptyImage(LIMITS))
             yield* (yield* session.volume.caller()).mkdir("/d")
             const committed = lastCommit()
-            const { epoch, keySecret } = runtimeFields(initial)
+            const [header] = text(initial).split("\n", 1)
+            assert.isDefined(header)
+            const { epoch, keySecret } = (yield* Schema.decodeEffect(RuntimeHeader)(header)).runtime
 
             for (const [field, value] of [["epoch", epoch], ["keySecret", keySecret]] as const) {
               assert.deepStrictEqual(
-                yield* failure(edited(committed, `"${field}":"${value}"`, `"${field}":"${value.toUpperCase()}"`)),
+                yield* failure(edited(committed, `"${field}":"${value}"`, `"${field}":"A${value.slice(1)}"`)),
                 ["InvalidStructure", "liveImage"],
                 field
               )
