@@ -538,9 +538,7 @@ const decodeConfig = (
 
     const suppliedLimits: unknown = supplied.limits
 
-    const limits = suppliedLimits === undefined
-      ? NfsServerLimits.default
-      : Predicate.isObject(suppliedLimits)
+    const limits = Predicate.isObject(suppliedLimits)
       ? { ...NfsServerLimits.default, ...suppliedLimits }
       : suppliedLimits
 
@@ -552,7 +550,7 @@ const decodeConfig = (
       callbackTimeoutSeconds: supplied.callbackTimeoutSeconds === undefined
         ? NfsServerConfig.default.callbackTimeoutSeconds
         : supplied.callbackTimeoutSeconds,
-      limits
+      limits: limits === undefined ? NfsServerLimits.default : limits
     }).pipe(
       Result.mapError((error) => {
         const option = configurationField(error.issue)
@@ -562,7 +560,7 @@ const decodeConfig = (
           `Invalid NFS server configuration at ${option}`
         )
       }),
-      Result.match({ onFailure: Effect.fail, onSuccess: Effect.succeed })
+      Effect.fromResult
     )
   })
 

@@ -5,6 +5,7 @@ import * as Deferred from "effect/Deferred"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
+import * as Order from "effect/Order"
 import type * as PlatformError from "effect/PlatformError"
 import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
@@ -210,6 +211,20 @@ const CHANNEL_FORE = 0x1
 
 const CHANNEL_BACK = 0x2
 
+const foreChannel = { bound: CHANNEL_FORE, answered: CDFS4_FORE }
+
+const backChannel = { bound: CHANNEL_BACK, answered: CDFS4_BACK }
+
+const bothChannels = { bound: CHANNEL_FORE | CHANNEL_BACK, answered: CDFS4_BOTH }
+
+const channelBinding = (requested: number, backAvailable: boolean) => {
+  if (requested === CDFC4_BACK) return backChannel
+
+  if (requested === CDFC4_FORE || !backAvailable) return foreChannel
+
+  return bothChannels
+}
+
 /** csa_flags bit asking the server to bind the CREATE_SESSION connection to the backchannel. */
 const CREATE_SESSION4_FLAG_CONN_BACK_CHAN = 0x2
 
@@ -340,6 +355,18 @@ const WND4_NOT_WANTED = 0
 const WND4_NOT_SUPP_FTYPE = 3
 
 const WND4_CANCELLED = 7
+
+const noDelegationReason = (want: number): number => {
+  if (want === OPEN4_SHARE_ACCESS_WANT_NO_DELEG) return WND4_NOT_WANTED
+
+  return want === OPEN4_SHARE_ACCESS_WANT_CANCEL ? WND4_CANCELLED : WND4_NOT_SUPP_FTYPE
+}
+
+const openAccess = (mode: number): Vfs.OpenOptions["access"] => {
+  if (mode === OPEN4_SHARE_ACCESS_MASK) return "readWrite"
+
+  return mode === OPEN4_SHARE_ACCESS_WRITE ? "write" : "read"
+}
 
 const EXCHGID4_FLAG_USE_NON_PNFS = 0x0001_0000
 
@@ -633,13 +660,18 @@ interface ClientState {
 
 type CreateSessionReplay = NonNullable<ClientState["createSessionReplay"]>
 
+interface SlotReplay {
+  readonly response: Uint8Array
+  readonly request: Uint8Array
+  readonly credentials: string
+  readonly caller: Vfs.Caller | undefined
+}
+
 interface ReplaySlot {
   sequence: number
-  response?: Uint8Array
-  request?: Uint8Array
-  credentials?: string
-  caller?: Vfs.Caller
-  retainedBytes?: ByteSize.ByteSize
+  replay: SlotReplay | undefined
+  // Reserve space before execution, even while there is no reply to replay.
+  retainedBytes: ByteSize.ByteSize
 }
 
 interface SessionState {
@@ -736,7 +768,7 @@ const replaceLockRange = (held: ReadonlyArray<HeldRange>, range: LockRange, type
   }
 
   if (type !== undefined) next.push({ range, type })
-  next.sort((a, b) => a.range.offset < b.range.offset ? -1 : a.range.offset > b.range.offset ? 1 : 0)
+  next.sort((a, b) => Order.BigInt(a.range.offset, b.range.offset))
 
   const merged: Array<HeldRange> = []
 
@@ -807,8 +839,15 @@ const credentialsKey = (credentials: CompoundCall["credentials"]): string =>
 const principalKey = (credentials: CompoundCall["credentials"]): string =>
   !Predicate.isTagged(credentials, "Sys") ? "none" : `sys:${credentials.uid}`
 
-const sameRequest = (left: Uint8Array | undefined, right: Uint8Array): boolean => {
-  if (left === undefined || left.length !== right.length) return false
+const slotReplay = (call: CompoundCall, caller: Vfs.Caller | undefined, response: Uint8Array): SlotReplay => ({
+  response,
+  request: new Uint8Array(call.arguments),
+  credentials: credentialsKey(call.credentials),
+  caller
+})
+
+const sameRequest = (left: Uint8Array, right: Uint8Array): boolean => {
+  if (left.length !== right.length) return false
 
   for (let index = 0; index < left.length; index++) if (left[index] !== right[index]) return false
 
@@ -1787,7 +1826,9 @@ const PUTFH_STATUSES: ReadonlySet<number> = new Set([
 /** @internal */
 export const putfhFailure = (error: InvalidFilehandleError | Vfs.VfsError): number => {
   if (error instanceof InvalidFilehandleError) {
-    return error.reason === "Expired" ? Status.FHEXPIRED : error.reason === "Stale" ? Status.STALE : Status.BADHANDLE
+    if (error.reason === "Expired") return Status.FHEXPIRED
+
+    return error.reason === "Stale" ? Status.STALE : Status.BADHANDLE
   }
 
   const status = failureForFs(error, Operation.PUTFH)
@@ -1899,6 +1940,8 @@ const encodeTime = (writer: EncoderSession, nanoseconds: bigint): Effect.Effect<
     return true
   })
 
+const nfsFileTypes = { file: 1, directory: 2, symlink: 5 } as const
+
 const encodeAttributeValues = (
   requested: ReadonlyArray<number>,
   observation: Vfs.ObjectObservation<Vfs.Metadata>,
@@ -1919,7 +1962,7 @@ const encodeAttributeValues = (
           yield* writeBitmap(values, wordsFor(supportedAttributes))
           break
         case 1:
-          yield* values.write(XdrCodec.uint32, metadata.kind === "file" ? 1 : metadata.kind === "directory" ? 2 : 5)
+          yield* values.write(XdrCodec.uint32, nfsFileTypes[metadata.kind])
           break
         case 2:
           yield* values.write(XdrCodec.uint32, export_.persistentHandles ? FH4_PERSISTENT : FH4_VOLATILE_UNTIL_RESTART)
@@ -2108,12 +2151,12 @@ const grantedAccess = (
     read = true
     execute = metadata.kind === "directory" || anyExecute
   } else {
-    const shift = Predicate.isTagged(credentials, "Sys") && credentials.uid === metadata.uid
-      ? 6
-      : Predicate.isTagged(credentials, "Sys") &&
-          (credentials.gid === metadata.gid || credentials.supplementaryGroups.includes(metadata.gid))
-      ? 3
-      : 0
+    let shift = 0
+
+    if (Predicate.isTagged(credentials, "Sys")) {
+      if (credentials.uid === metadata.uid) shift = 6
+      else if (credentials.gid === metadata.gid || credentials.supplementaryGroups.includes(metadata.gid)) shift = 3
+    }
 
     read = ((mode >>> shift) & 0o4) !== 0
     execute = ((mode >>> shift) & 0o1) !== 0
@@ -2426,19 +2469,19 @@ const replayReplyBound = (
 
 /** @internal */
 export const makeNfs4Handler = (
-  export_: NfsExport,
+  baseExport: NfsExport,
   options: Nfs4Options
 ): Effect.Effect<Nfs4Handler, PlatformError.PlatformError, Scope.Scope | Digest.Digest> => {
   assertOptions(options)
   const storageGeneration = options.storageGeneration ?? options.generation
-  const supportedAttributes = supportedAttributesFor(export_)
+  const supportedAttributes = supportedAttributesFor(baseExport)
 
   const encodeBody = <A>(value: A, codec: XdrCodec<A>): Effect.Effect<Uint8Array, XdrEncodeError> =>
     xdr.encode(value, codec, options.limits, ByteSize.toNumberUnsafe(options.limits.maxRecordBytes))
 
   const sampleUsage = (requested: ReadonlyArray<number>): Effect.Effect<Vfs.VolumeUsage | null, Vfs.VfsError> =>
     requested.some((attribute) => capacityAttributes.has(attribute))
-      ? export_.capacity.usage
+      ? baseExport.capacity.usage
       : Effect.succeed(null)
 
   return Effect.gen(function*() {
@@ -2616,7 +2659,7 @@ export const makeNfs4Handler = (
           if (session.client !== client) continue
 
           for (const slot of session.slots) {
-            replayBytes = subtractBytes(replayBytes, slot.retainedBytes ?? ByteSize.bytes(0))
+            replayBytes = subtractBytes(replayBytes, slot.retainedBytes)
           }
 
           sessions.delete(key)
@@ -2708,7 +2751,7 @@ export const makeNfs4Handler = (
       }).pipe(Effect.catchTag("XdrDecodeError", () => Effect.as(Effect.void, undefined)))
 
     /**
-     * Each operation runs through `restore` so a stalled export cannot block shutdown.
+     * Each operation runs through `restoreOperation` so a stalled export cannot block shutdown.
      * Interruption rolls back only an unconsumed slot. For a compound that may change
      * state, we mark the slot consumed after SEQUENCE succeeds and before the next
      * operation runs, so a retry cannot repeat a mutation.
@@ -2717,7 +2760,7 @@ export const makeNfs4Handler = (
       call: CompoundCall,
       export_: NfsExport,
       activeCaller: Vfs.Caller | undefined,
-      restore: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
+      restoreOperation: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
     ): Effect.Effect<Uint8Array, RpcPolicyDenied | XdrEncodeError> =>
       Effect.flatMap(
         Effect.result(parseCompound(call.arguments, options.limits)),
@@ -2807,13 +2850,17 @@ export const makeNfs4Handler = (
 
             if (
               session !== undefined && slot !== undefined && value.sequence === slot.sequence &&
-              slot.response !== undefined
+              slot.replay !== undefined
             ) {
               // Section 2.10.3.1 ties association to SEQUENCE being transmitted, not to the result,
               // so it happens before the retry is judged: even a false retry was transmitted here.
               associate(session, call.connection, CHANNEL_FORE)
 
-              if (!sameRequest(slot.request, call.arguments) || slot.credentials !== credentialsKey(call.credentials)) {
+              const replay = slot.replay
+
+              if (
+                !sameRequest(replay.request, call.arguments) || replay.credentials !== credentialsKey(call.credentials)
+              ) {
                 return encodeCompound(options.limits, parsed.tag, [{
                   code: Operation.SEQUENCE,
                   status: Status.SEQ_FALSE_RETRY
@@ -2822,9 +2869,9 @@ export const makeNfs4Handler = (
 
               // A policy may remap the same wire credential between attempts. Never replay a
               // response computed under a caller that no longer has this request's authority.
-              if (slot.caller !== activeCaller) return Effect.fail(new RpcPolicyDenied())
+              if (replay.caller !== activeCaller) return Effect.fail(new RpcPolicyDenied())
 
-              return Effect.succeed(new Uint8Array(slot.response))
+              return Effect.succeed(new Uint8Array(replay.response))
             }
           }
 
@@ -2855,9 +2902,7 @@ export const makeNfs4Handler = (
             }
 
             for (const [index, operation] of parsed.operations.entries()) {
-              // Operations remain interruptible while waiting on the export. Their own commit
-              // boundaries protect state changes; the consumed slot prevents rerunning them.
-              const result: ResultPart = yield* restore(execute(operation)).pipe(
+              const result: ResultPart = yield* restoreOperation(execute(operation)).pipe(
                 Effect.catchTag("XdrEncodeError", (error) =>
                   Effect.succeed({
                     code: operation.code,
@@ -2868,21 +2913,9 @@ export const makeNfs4Handler = (
               parts.push(result)
 
               if (index === 0 && mayChangeState && activeSlot !== undefined && result.status === Status.OK) {
-                // Publish a consumed-slot marker before any later operation can commit. An
-                // interrupted or failed operation can leave this marker instead of its full reply.
-                const second = parsed.operations[1]
-                activeSlot.response = yield* (second === undefined
-                  ? encodeCompound(options.limits, parsed.tag, [result])
-                  : encodeCompound(options.limits, parsed.tag, [
-                    result,
-                    { code: second.code, status: Status.RETRY_UNCACHED_REP }
-                  ]))
-                activeSlot.request = new Uint8Array(call.arguments)
-                activeSlot.credentials = credentialsKey(call.credentials)
-
-                if (activeCaller === undefined) delete activeSlot.caller
-                else activeSlot.caller = activeCaller
-
+                // A later operation can commit even if interruption prevents its full reply.
+                const marker = yield* encodeUncachedReplay(result)
+                activeSlot.replay = slotReplay(call, activeCaller, marker)
                 consumedSequence = true
               }
 
@@ -2916,53 +2949,36 @@ export const makeNfs4Handler = (
               if (
                 retainedBytes > options.limits.maxReplayBytes ||
                 ByteSize.sum(
-                    subtractBytes(replayBytes, activeSlot.retainedBytes ?? ByteSize.bytes(0)),
+                    subtractBytes(replayBytes, activeSlot.retainedBytes),
                     retainedBytes
                   ) > options.limits.maxReplayBytes
               ) {
                 return yield* rejectAfterExecution(Status.REP_TOO_BIG_TO_CACHE)
               }
 
-              replayBytes = subtractBytes(replayBytes, activeSlot.retainedBytes ?? ByteSize.bytes(0))
-              activeSlot.response = new Uint8Array(response)
-              activeSlot.request = new Uint8Array(call.arguments)
-              activeSlot.credentials = credentialsKey(call.credentials)
-
-              if (activeCaller === undefined) delete activeSlot.caller
-              else activeSlot.caller = activeCaller
+              replayBytes = subtractBytes(replayBytes, activeSlot.retainedBytes)
+              activeSlot.replay = slotReplay(call, activeCaller, new Uint8Array(response))
               activeSlot.retainedBytes = retainedBytes
               replayBytes = ByteSize.sum(replayBytes, retainedBytes)
             } else if (activeSlot !== undefined) {
               const sequencePart = parts[0]
 
               if (sequencePart === undefined) return yield* rejectAfterExecution(Status.SERVERFAULT)
-              const second = parsed.operations[1]
 
-              const replay = yield* (second === undefined
-                ? encodeCompound(options.limits, parsed.tag, [sequencePart])
-                : encodeCompound(options.limits, parsed.tag, [
-                  sequencePart,
-                  { code: second.code, status: Status.RETRY_UNCACHED_REP }
-                ]))
-
+              const replay = yield* encodeUncachedReplay(sequencePart)
               const retainedBytes = ByteSize.sum(ByteSize.bytes(call.arguments.length), ByteSize.bytes(replay.length))
 
               if (
                 ByteSize.sum(
-                  subtractBytes(replayBytes, activeSlot.retainedBytes ?? ByteSize.bytes(0)),
+                  subtractBytes(replayBytes, activeSlot.retainedBytes),
                   retainedBytes
                 ) > options.limits.maxReplayBytes
               ) {
                 return yield* rejectAfterExecution(Status.DELAY)
               }
 
-              replayBytes = subtractBytes(replayBytes, activeSlot.retainedBytes ?? ByteSize.bytes(0))
-              activeSlot.response = replay
-              activeSlot.request = new Uint8Array(call.arguments)
-              activeSlot.credentials = credentialsKey(call.credentials)
-
-              if (activeCaller === undefined) delete activeSlot.caller
-              else activeSlot.caller = activeCaller
+              replayBytes = subtractBytes(replayBytes, activeSlot.retainedBytes)
+              activeSlot.replay = slotReplay(call, activeCaller, replay)
               activeSlot.retainedBytes = retainedBytes
               replayBytes = ByteSize.sum(replayBytes, retainedBytes)
             }
@@ -2970,6 +2986,17 @@ export const makeNfs4Handler = (
             rollbackSequence = undefined
 
             return response
+
+            function encodeUncachedReplay(sequence: ResultPart) {
+              const second = parsed.operations[1]
+
+              return second === undefined
+                ? encodeCompound(options.limits, parsed.tag, [sequence])
+                : encodeCompound(options.limits, parsed.tag, [
+                  sequence,
+                  { code: second.code, status: Status.RETRY_UNCACHED_REP }
+                ])
+            }
 
             function execute(operation: ParsedOperation): Effect.Effect<ResultPart, XdrEncodeError> {
               const noCurrent = (): ResultPart => ({ code: operation.code, status: Status.NOFILEHANDLE })
@@ -3230,10 +3257,10 @@ export const makeNfs4Handler = (
 
                       // A failed response encode must not consume a client ID, replace an owner,
                       // or revoke a confirmed record the caller cannot identify afterward.
-                      const response = yield* exchangeIdResult(created)
+                      const exchange = yield* exchangeIdResult(created)
                       // The COMPOUND header has three words plus the padded tag. The single
                       // operation adds two words before its body.
-                      const compoundBytes = 20 + 4 * Math.ceil(parsed.tag.length / 4) + response.body.length
+                      const compoundBytes = 20 + 4 * Math.ceil(parsed.tag.length / 4) + exchange.body.length
 
                       if (
                         ByteSize.sum(ByteSize.bytes(compoundBytes), rpcReplyOverheadBytes) >
@@ -3256,20 +3283,20 @@ export const makeNfs4Handler = (
                       clients.set(created.id, created)
                       clientsByOwner.set(owner, created)
 
-                      return response
+                      return exchange
                     })
                   }
 
                   return exchangeIdResult(client)
 
-                  function exchangeIdResult(client: ClientState) {
+                  function exchangeIdResult(record: ClientState) {
                     const flags = EXCHGID4_FLAG_USE_NON_PNFS |
-                      (client.confirmed ? EXCHGID4_FLAG_CONFIRMED_R : 0)
+                      (record.confirmed ? EXCHGID4_FLAG_CONFIRMED_R : 0)
 
                     return Effect.map(
                       encodeStatusBody(options.limits, [
-                        field(XdrCodec.uint64, client.id),
-                        field(XdrCodec.uint32, client.sequence),
+                        field(XdrCodec.uint64, record.id),
+                        field(XdrCodec.uint32, record.sequence),
                         field(XdrCodec.uint32, flags >>> 0),
                         field(XdrCodec.uint32, 0),
                         field(XdrCodec.uint64, export_.fsid[0]),
@@ -3456,7 +3483,10 @@ export const makeNfs4Handler = (
                       id,
                       client,
                       fore,
-                      slots: Array.from({ length: slotCount }, () => ({ sequence: 0 })),
+                      slots: Array.from(
+                        { length: slotCount },
+                        () => ({ sequence: 0, replay: undefined, retainedBytes: ByteSize.zero })
+                      ),
                       // Section 2.10.3.1: the CREATE_SESSION connection is associated with the fore
                       // channel, and with the backchannel too when one was agreed.
                       connections: new Map([[
@@ -3558,7 +3588,7 @@ export const makeNfs4Handler = (
                   if (
                     retainedBound > subtractBytes(
                       options.limits.maxReplayBytes,
-                      subtractBytes(replayBytes, slot.retainedBytes ?? ByteSize.bytes(0))
+                      subtractBytes(replayBytes, slot.retainedBytes)
                     )
                   ) {
                     // Replay memory is a server policy limit: a cached reply is "too big to cache",
@@ -3569,45 +3599,22 @@ export const makeNfs4Handler = (
                     })
                   }
 
-                  const previousSlot = {
-                    sequence: slot.sequence,
-                    response: slot.response,
-                    request: slot.request,
-                    credentials: slot.credentials,
-                    caller: slot.caller,
-                    retainedBytes: slot.retainedBytes
-                  }
+                  const previousSlot = { ...slot }
 
                   rollbackSequence = () => {
                     // Restore only this slot's accounting; other operations in the compound may have
                     // changed the shared counter legitimately.
-                    replayBytes = subtractBytes(replayBytes, slot.retainedBytes ?? ByteSize.bytes(0))
-                    replayBytes = ByteSize.sum(replayBytes, previousSlot.retainedBytes ?? ByteSize.bytes(0))
+                    replayBytes = subtractBytes(replayBytes, slot.retainedBytes)
+                    replayBytes = ByteSize.sum(replayBytes, previousSlot.retainedBytes)
                     slot.sequence = previousSlot.sequence
-
-                    if (previousSlot.response === undefined) delete slot.response
-                    else slot.response = previousSlot.response
-
-                    if (previousSlot.request === undefined) delete slot.request
-                    else slot.request = previousSlot.request
-
-                    if (previousSlot.credentials === undefined) delete slot.credentials
-                    else slot.credentials = previousSlot.credentials
-
-                    if (previousSlot.caller === undefined) delete slot.caller
-                    else slot.caller = previousSlot.caller
-
-                    if (previousSlot.retainedBytes === undefined) delete slot.retainedBytes
-                    else slot.retainedBytes = previousSlot.retainedBytes
+                    slot.replay = previousSlot.replay
+                    slot.retainedBytes = previousSlot.retainedBytes
                   }
 
-                  replayBytes = subtractBytes(replayBytes, slot.retainedBytes ?? ByteSize.bytes(0))
+                  replayBytes = subtractBytes(replayBytes, slot.retainedBytes)
                   replayBytes = ByteSize.sum(replayBytes, retainedBound)
                   slot.sequence = value.sequence
-                  delete slot.response
-                  delete slot.request
-                  delete slot.credentials
-                  delete slot.caller
+                  slot.replay = undefined
                   slot.retainedBytes = retainedBound
                   session.client.leaseExpiresAt = options.now() + options.leaseDurationSeconds * 1000
                   activeSession = session
@@ -3693,11 +3700,7 @@ export const makeNfs4Handler = (
                     return Effect.succeed({ code: operation.code, status: Status.INVAL })
                   }
 
-                  const bound = requested === CDFC4_BACK
-                    ? CHANNEL_BACK
-                    : requested === CDFC4_FORE
-                    ? CHANNEL_FORE
-                    : CHANNEL_FORE | (backAvailable ? CHANNEL_BACK : 0)
+                  const { bound, answered } = channelBinding(requested, backAvailable)
 
                   associate(session, call.connection, bound)
 
@@ -3708,12 +3711,6 @@ export const makeNfs4Handler = (
                     session.back.probed = false
                     session.back.arming++
                   }
-
-                  const answered = bound === CHANNEL_BACK
-                    ? CDFS4_BACK
-                    : bound === CHANNEL_FORE
-                    ? CDFS4_FORE
-                    : CDFS4_BOTH
 
                   return Effect.map(
                     encodeStatusBody(options.limits, [
@@ -3787,7 +3784,7 @@ export const makeNfs4Handler = (
                   }
 
                   for (const slot of session.slots) {
-                    replayBytes = subtractBytes(replayBytes, slot.retainedBytes ?? ByteSize.bytes(0))
+                    replayBytes = subtractBytes(replayBytes, slot.retainedBytes)
                   }
 
                   session.connections.clear()
@@ -4043,13 +4040,13 @@ export const makeNfs4Handler = (
                           const [flag, bit] of [
                             [ACCESS4_READ, 0o4],
                             [observation.value.kind === "directory" ? ACCESS4_LOOKUP : ACCESS4_EXECUTE, 0o1],
-                            ...(options.writable ? writeFlags.map((flag) => [flag, writeBits] as const) : [])
+                            ...(options.writable ? writeFlags.map((writeFlag) => [writeFlag, writeBits] as const) : [])
                           ] as const
                         ) {
                           if ((supported & flag) === 0) continue
 
                           const allowed = yield* export_.access(reference, bit).pipe(
-                            Effect.map((granted) => granted === bit),
+                            Effect.map((allowedBits) => allowedBits === bit),
                             Effect.mapError((error) => failureForFs(error, operation.code))
                           )
 
@@ -4382,7 +4379,7 @@ export const makeNfs4Handler = (
                         const opened = yield* restore(
                           export_.openChild(directory, value.name, {
                             ...attrs.settings,
-                            access: accessMode === 3 ? "readWrite" : wantsWrite ? "write" : "read",
+                            access: openAccess(accessMode),
                             create: found === undefined ? "exclusive" : "ifMissing",
                             followFinalSymlink: false,
                             truncate,
@@ -4439,7 +4436,9 @@ export const makeNfs4Handler = (
                         }
 
                         current = opened.reference
-                        const applied = opened.created ? attrs.attributes : truncate ? [4] : []
+                        let applied: ReadonlyArray<number> = attrs.attributes
+
+                        if (!opened.created) applied = truncate ? [4] : []
 
                         return yield* openResult(
                           id,
@@ -4553,7 +4552,7 @@ export const makeNfs4Handler = (
 
                           return restore(
                             mapFs(
-                              export_.open(reference, accessMode === 3 ? "readWrite" : wantsWrite ? "write" : "read")
+                              export_.open(reference, openAccess(accessMode))
                                 .pipe(
                                   Scope.provide(handlerScope)
                                 )
@@ -4595,14 +4594,7 @@ export const makeNfs4Handler = (
                       ? [field(XdrCodec.uint32, OPEN_DELEGATE_NONE)]
                       : [
                         field(XdrCodec.uint32, OPEN_DELEGATE_NONE_EXT),
-                        field(
-                          XdrCodec.uint32,
-                          delegationWant === OPEN4_SHARE_ACCESS_WANT_NO_DELEG
-                            ? WND4_NOT_WANTED
-                            : delegationWant === OPEN4_SHARE_ACCESS_WANT_CANCEL
-                            ? WND4_CANCELLED
-                            : WND4_NOT_SUPP_FTYPE
-                        )
+                        field(XdrCodec.uint32, noDelegationReason(delegationWant))
                       ]
 
                     return Effect.map(
@@ -4661,7 +4653,7 @@ export const makeNfs4Handler = (
                     )
                   }
 
-                  const effectiveStateid = isCurrentStateId(value.stateid) ? currentStateid : value.stateid
+                  const effectiveStateid = resolveStateId(value.stateid)
 
                   if (effectiveStateid === undefined) {
                     return Effect.succeed({ code: operation.code, status: Status.BAD_STATEID })
@@ -4728,11 +4720,9 @@ export const makeNfs4Handler = (
                   }
 
                   const value = operation.value
-                  // Section 16.2.3: the special current stateid refers to a preceding OPEN.
-                  const stateid = isCurrentStateId(value.stateid) ? currentStateid : value.stateid
+                  const stateid = resolveStateId(value.stateid)
 
                   if (stateid === undefined) {
-                    // The special stateid has no earlier OPEN result to refer to.
                     return Effect.succeed({ code: operation.code, status: Status.BAD_STATEID })
                   }
 
@@ -4887,7 +4877,7 @@ export const makeNfs4Handler = (
                       let created = false
 
                       if (locker.kind === "new") {
-                        const stateid = isCurrentStateId(locker.stateid) ? currentStateid : locker.stateid
+                        const stateid = resolveStateId(locker.stateid)
 
                         if (stateid === undefined) {
                           return { code: operation.code, status: Status.BAD_STATEID }
@@ -4933,7 +4923,7 @@ export const makeNfs4Handler = (
                           created = true
                         }
                       } else {
-                        const stateid = isCurrentStateId(locker.stateid) ? currentStateid : locker.stateid
+                        const stateid = resolveStateId(locker.stateid)
 
                         if (stateid === undefined) {
                           return { code: operation.code, status: Status.BAD_STATEID }
@@ -5064,7 +5054,7 @@ export const makeNfs4Handler = (
                   const range = lockRange(value.offset, value.length)
 
                   if (range === undefined) return Effect.succeed({ code: operation.code, status: Status.INVAL })
-                  const stateid = isCurrentStateId(value.stateid) ? currentStateid : value.stateid
+                  const stateid = resolveStateId(value.stateid)
 
                   if (stateid === undefined) return Effect.succeed({ code: operation.code, status: Status.BAD_STATEID })
                   const lock = lockStates.get(stateIdKey(stateid))
@@ -5117,8 +5107,7 @@ export const makeNfs4Handler = (
                 case "Close": {
                   if (current === undefined) return Effect.succeed(noCurrent())
                   const value = operation.value
-                  // Section 16.2.3: the special current stateid refers to a preceding OPEN.
-                  const stateid = isCurrentStateId(value.stateid) ? currentStateid : value.stateid
+                  const stateid = resolveStateId(value.stateid)
 
                   if (stateid === undefined) return Effect.succeed({ code: operation.code, status: Status.BAD_STATEID })
                   const key = stateIdKey(stateid)
@@ -5176,7 +5165,7 @@ export const makeNfs4Handler = (
 
                   const value = operation.value
                   const reference = current
-                  const stateid = isCurrentStateId(value.stateid) ? currentStateid : value.stateid
+                  const stateid = resolveStateId(value.stateid)
 
                   if (value.stable > 2) return Effect.succeed({ code: operation.code, status: Status.INVAL })
 
@@ -5263,7 +5252,7 @@ export const makeNfs4Handler = (
                     if ("status" in decoded) return yield* reply(decoded.status)
 
                     if (decoded.changes.some((change) => change.kind === "size")) {
-                      const stateid = isCurrentStateId(value.stateid) ? currentStateid : value.stateid
+                      const stateid = resolveStateId(value.stateid)
 
                       if (stateid === undefined || isAllZero(stateid) || isAllOnes(stateid)) {
                         return yield* reply(Status.BAD_STATEID)
@@ -5522,6 +5511,11 @@ export const makeNfs4Handler = (
               return failureForFs(error, operation)
             }
 
+            // Section 16.2.3 lets an operation refer to the compound's current stateid.
+            function resolveStateId(stateid: Uint8Array): Uint8Array | undefined {
+              return isCurrentStateId(stateid) ? currentStateid : stateid
+            }
+
             function isSpecialStateId(stateid: Uint8Array): boolean {
               return isAllZero(stateid) || isAllOnes(stateid) || isCurrentStateId(stateid)
             }
@@ -5669,7 +5663,7 @@ export const makeNfs4Handler = (
 
             if (activeCaller === null) return yield* new RpcPolicyDenied()
 
-            const activeExport = activeCaller === undefined ? export_ : export_.withCaller(activeCaller)
+            const activeExport = activeCaller === undefined ? baseExport : baseExport.withCaller(activeCaller)
 
             return yield* Effect.uninterruptibleMask((restore) =>
               sweepExpired.pipe(Effect.andThen(executeCompound(call, activeExport, activeCaller, restore)))
