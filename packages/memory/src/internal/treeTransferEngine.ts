@@ -27,10 +27,7 @@ const TreeTransferLimitsSchema = Schema.Struct({
   maxPathBytes: Schema.ByteSize
 })
 
-const makeLimits = (limits: typeof TreeTransferLimitsSchema.Type): typeof TreeTransferLimitsSchema.Type =>
-  Object.freeze({ ...limits })
-
-const defaultLimits = makeLimits({
+const defaultLimits: typeof TreeTransferLimitsSchema.Type = Object.freeze({
   maxEntries: 100_000,
   maxBytes: ByteSize.gibibytes(1),
   maxFileBytes: ByteSize.mebibytes(256),
@@ -38,7 +35,7 @@ const defaultLimits = makeLimits({
   maxPathBytes: ByteSize.kibibytes(4)
 })
 
-const constrainedLimits = makeLimits({
+const constrainedLimits: typeof TreeTransferLimitsSchema.Type = Object.freeze({
   maxEntries: 10_000,
   maxBytes: ByteSize.mebibytes(64),
   maxFileBytes: ByteSize.mebibytes(8),
@@ -271,8 +268,8 @@ export const exceeds = (value: number | bigint, limit: ByteSize.ByteSize) =>
   ByteSize.isGreaterThan(ByteSize.bytes(value), limit)
 
 /** @ignore */
-export const limitExceeded = (field: keyof TreeTransferLimits, path?: Vfs.PathInput) =>
-  new TransferError(path === undefined ? { code: "LimitExceeded", field } : { code: "LimitExceeded", field, path })
+export const limitExceeded = (field: keyof TreeTransferLimits, path: Vfs.PathInput) =>
+  new TransferError({ code: "LimitExceeded", field, path })
 
 /** @ignore */
 export const resolveLimits = (limits: TreeTransferLimits | undefined) =>
@@ -510,6 +507,16 @@ export const walk = <L, N, E>(
     return Stream.paginate(undefined, () => step)
   }))
 
+// FileSystem checks root sequencing before rejecting byte names.
+const fileSystemLocation = (path: Vfs.PathInput): Location | undefined => {
+  if (!Predicate.isString(path)) return undefined
+
+  if (path === "/") return { key: path, parent: undefined, name: "" }
+  const slash = path.lastIndexOf("/")
+
+  return { key: path, parent: slash === 0 ? "/" : path.slice(0, slash), name: path.slice(slash + 1) }
+}
+
 /** @ignore */
 export const placement = (policy: "caller" | "fileSystem" | "volume") => {
   let started = false
@@ -518,21 +525,7 @@ export const placement = (policy: "caller" | "fileSystem" | "volume") => {
   const received = new Set<string>()
 
   const start = Effect.fnUntraced(function*(entry: Entry) {
-    // FileSystem checks root sequencing before rejecting byte names.
-    const location = policy === "fileSystem"
-      ? Predicate.isString(entry.path)
-        ? {
-          key: entry.path,
-          parent: entry.path === "/"
-            ? undefined
-            : entry.path.lastIndexOf("/") === 0
-            ? "/"
-            : entry.path.slice(0, entry.path.lastIndexOf("/")),
-          name: entry.path.slice(entry.path.lastIndexOf("/") + 1)
-        }
-        : undefined
-      : yield* locate(entry.path)
-
+    const location = policy === "fileSystem" ? fileSystemLocation(entry.path) : yield* locate(entry.path)
     const root = policy === "fileSystem" ? yield* isRootPath(entry.path) : location?.parent === undefined
 
     if (root ? started : !started) {
@@ -643,19 +636,22 @@ export const sink = <D, C, E>(
 
     const adapter = yield* setup(state)
     const positions = placement(policy)
-    yield* Effect.addFinalizer((exit) => {
-      const cleanup = completed ? Effect.void : claimed === undefined
-        ? Effect.forEach(
-          [...directories].reverse(),
-          (directory) => adapter.restoreMode(directory).pipe(Effect.ignore),
-          {
-            discard: true
-          }
-        )
-        : adapter.removeClaimed(claimed)
 
-      return cleanup.pipe(Effect.orDie, Effect.ensuring(adapter.close?.(exit) ?? Effect.void))
-    })
+    const cleanup = () => {
+      if (completed) return Effect.void
+
+      if (claimed !== undefined) return adapter.removeClaimed(claimed)
+
+      return Effect.forEach(
+        [...directories].reverse(),
+        (directory) => adapter.restoreMode(directory).pipe(Effect.ignore),
+        { discard: true }
+      )
+    }
+
+    yield* Effect.addFinalizer((exit) =>
+      cleanup().pipe(Effect.orDie, Effect.ensuring(adapter.close?.(exit) ?? Effect.void))
+    )
 
     const write = Effect.fnUntraced(function*(entry: Entry) {
       // Caller counts only paths accepted by locate; FileSystem counts every received entry.
