@@ -72,34 +72,10 @@ export class RecordDecoder {
 
     try {
       while (offset < input.length) {
-        if (this.#fragmentLength < 0) {
-          const count = Math.min(4 - this.#headerLength, input.length - offset)
-          this.#header.set(input.subarray(offset, offset + count), this.#headerLength)
-          this.#headerLength += count
-          offset += count
+        if (this.#fragmentLength < 0) offset += this.#readHeader(input, offset)
 
-          if (this.#headerLength < 4) continue
-          const marker = new DataView(this.#header.buffer).getUint32(0)
-          this.#fragmentLast = (marker & 0x8000_0000) !== 0
-          this.#fragmentLength = marker & 0x7fff_ffff
-          this.#headerLength = 0
+        if (this.#headerLength > 0) break
 
-          if (BigInt(this.#fragmentLength) > this.#limits.maxFragmentBytes) {
-            throw new RecordMarkingError("RPC fragment exceeds its byte limit")
-          }
-
-          if (BigInt(this.#recordBytes + this.#fragmentLength) > this.#limits.maxRecordBytes) {
-            throw new RecordMarkingError("RPC record exceeds its byte limit")
-          }
-
-          if (this.#recordFragmentCount >= this.#limits.maxFragmentsPerRecord) {
-            throw new RecordMarkingError("RPC record exceeds its fragment limit")
-          }
-
-          if (this.#fragmentLength === 0) this.#finishFragment(records)
-        }
-
-        if (this.#fragmentLength < 0) continue
         const count = Math.min(this.#fragmentLength - this.#fragmentBytes, input.length - offset)
 
         if (count > 0) {
@@ -116,6 +92,33 @@ export class RecordDecoder {
       this.reset()
       throw error
     }
+  }
+
+  #readHeader(input: Uint8Array, offset: number): number {
+    const count = Math.min(4 - this.#headerLength, input.length - offset)
+    this.#header.set(input.subarray(offset, offset + count), this.#headerLength)
+    this.#headerLength += count
+
+    if (this.#headerLength < 4) return count
+
+    const marker = new DataView(this.#header.buffer).getUint32(0)
+    this.#fragmentLast = (marker & 0x8000_0000) !== 0
+    this.#fragmentLength = marker & 0x7fff_ffff
+    this.#headerLength = 0
+
+    if (BigInt(this.#fragmentLength) > this.#limits.maxFragmentBytes) {
+      throw new RecordMarkingError("RPC fragment exceeds its byte limit")
+    }
+
+    if (BigInt(this.#recordBytes + this.#fragmentLength) > this.#limits.maxRecordBytes) {
+      throw new RecordMarkingError("RPC record exceeds its byte limit")
+    }
+
+    if (this.#recordFragmentCount >= this.#limits.maxFragmentsPerRecord) {
+      throw new RecordMarkingError("RPC record exceeds its fragment limit")
+    }
+
+    return count
   }
 
   #finishFragment(records: Array<Uint8Array>): void {
