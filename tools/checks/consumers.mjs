@@ -121,9 +121,13 @@ export async function checkConsumers() {
           else {
             const target = path.join(modules, name)
             await mkdir(path.dirname(target), { recursive: true })
-            await symlink(await realpath(await dependencyRoot(current, name)), target, "dir").catch((error) => {
-              if (error.code !== "EEXIST") throw error
-            })
+            const source = await realpath(await dependencyRoot(current, name))
+
+            try {
+              await symlink(source, target, "dir")
+            } catch (error) {
+              if (error?.code !== "EEXIST") throw error
+            }
           }
         }
       }
@@ -156,12 +160,15 @@ export async function checkConsumers() {
         : ["compatibility/node-next/index.ts", "compatibility/index.ts"]
 
       for (const relative of fixtures) {
-        const content = await readFile(path.join(root, workspace.directory, relative), "utf8").catch((error) => {
-          if (error.code === "ENOENT") return undefined
-          throw error
-        })
+        let content
 
-        if (content === undefined) continue
+        try {
+          content = await readFile(path.join(root, workspace.directory, relative), "utf8")
+        } catch (error) {
+          if (error?.code === "ENOENT") continue
+          throw error
+        }
+
         const filename = `contract-${contracts.length}.ts`
         await writeFile(path.join(consumer, filename), content)
         contracts.push(filename)

@@ -66,7 +66,7 @@ export default {
   fetch(_request: Request, env: { readonly DB: D1Client.D1ClientConfig["db"] }): Promise<Response> {
     return Effect.runPromise(qualify(env.DB, `qualification-${crypto.randomUUID()}`)).then(
       (report) => Response.json(report),
-      (error) => new Response(String(error), { status: 500 })
+      (error: unknown) => new Response(String(error), { status: 500 })
     )
   }
 }
