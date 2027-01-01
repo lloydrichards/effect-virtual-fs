@@ -1,9 +1,9 @@
-// Node HTTP and Vite startup are native boundaries; layers own the server and workspace lifetimes.
-/* eslint-disable effecttsgo/node-builtin-import, effecttsgo/new-promise */
+/* eslint-disable effecttsgo/node-builtin-import -- The workbench binds a native Node HTTP server. */
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer"
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime"
 import * as Config from "effect/Config"
 import * as Data from "effect/Data"
+import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as HttpRouter from "effect/http/HttpRouter"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
@@ -13,6 +13,7 @@ import * as RpcSerialization from "effect/rpc/RpcSerialization"
 import * as RpcServer from "effect/rpc/RpcServer"
 import { createServer } from "node:http"
 import { fileURLToPath } from "node:url"
+import type { Plugin, PreviewServer, ViteDevServer } from "vite"
 import { Workbench } from "./coordinator.ts"
 import { WorkbenchRpc } from "./domain.ts"
 
@@ -24,6 +25,11 @@ const appRoot = fileURLToPath(new URL("../../", import.meta.url))
 
 const production = process.argv.includes("--production")
 
+const startVite = <A>(start: () => Promise<A>) =>
+  Effect.tryPromise({ try: start, catch: (cause) => new ServerStartupError({ cause }) })
+
+const closeVite = (server: PreviewServer | ViteDevServer) => Effect.promise(() => server.close())
+
 const handlers = WorkbenchRpc.toLayer(
   Effect.map(Workbench, (workspace) => WorkbenchRpc.of({ command: workspace.command }))
 )
@@ -32,34 +38,37 @@ const program = Effect.gen(function*() {
   const port = yield* Config.Number("PORT").pipe(Config.withDefault(4310))
   const apiPort = port + 2
   const origin = `http://127.0.0.1:${port}`
-  const vite = yield* Effect.promise(() => import("vite"))
+  const vite = yield* startVite(() => import("vite"))
+  const listen = { host: "127.0.0.1", port, strictPort: true, proxy: { "/rpc": `http://127.0.0.1:${apiPort}` } }
+  const stopping = yield* Deferred.make<void>()
+  const released = yield* Deferred.make<void>()
+  let serving = false
+
+  // Vite can exit the process after its own SIGTERM or stdin handler finishes.
+  const waitForWorkbench = () => {
+    if (!serving) return
+
+    return Effect.runPromise(Deferred.succeed(stopping, undefined).pipe(Effect.andThen(Deferred.await(released))))
+  }
+
+  const shutdown: Plugin = {
+    name: "workbench-shutdown",
+    closePreviewServer: waitForWorkbench,
+    closeServer: ({ reason }) => reason === "close" ? waitForWorkbench() : undefined
+  }
 
   if (production) {
     yield* Effect.acquireRelease(
-      Effect.tryPromise({
-        try: () =>
-          vite.preview({
-            root: appRoot,
-            preview: { host: "127.0.0.1", port, strictPort: true, proxy: { "/rpc": `http://127.0.0.1:${apiPort}` } }
-          }),
-        catch: (cause) => new ServerStartupError({ cause })
-      }),
-      (server) => Effect.promise(() => new Promise<void>((resolve) => server.httpServer.close(() => resolve())))
+      startVite(() => vite.preview({ root: appRoot, preview: listen, plugins: [shutdown] })),
+      closeVite
     )
   } else {
     const server = yield* Effect.acquireRelease(
-      Effect.tryPromise({
-        try: () =>
-          vite.createServer({
-            root: appRoot,
-            server: { host: "127.0.0.1", port, strictPort: true, proxy: { "/rpc": `http://127.0.0.1:${apiPort}` } }
-          }),
-        catch: (cause) => new ServerStartupError({ cause })
-      }),
-      (server) => Effect.promise(() => server.close())
+      startVite(() => vite.createServer({ root: appRoot, server: listen, plugins: [shutdown] })),
+      closeVite
     )
 
-    yield* Effect.tryPromise({ try: () => server.listen(), catch: (cause) => new ServerStartupError({ cause }) })
+    yield* startVite(() => server.listen())
   }
 
   const guard = HttpRouter.middleware((next) =>
@@ -81,13 +90,17 @@ const program = Effect.gen(function*() {
     Layer.provide(guard)
   )
 
+  // Scope finalizers run in reverse order. Release Vite's hooks after the RPC layer
+  // and its worker are down, before our own finalizer awaits server.close().
+  yield* Effect.addFinalizer(() => Deferred.succeed(released, undefined))
+  serving = true
   yield* Layer.build(
     HttpRouter.serve(api).pipe(Layer.provide(NodeHttpServer.layer(createServer, { port: apiPort, host: "127.0.0.1" })))
   )
   yield* Effect.log(`TypeScript workbench · ${origin}`)
   process.send?.("ready")
 
-  return yield* Effect.never
+  return yield* Deferred.await(stopping)
 })
 
 NodeRuntime.runMain(Effect.scoped(program))
