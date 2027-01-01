@@ -5,6 +5,7 @@ import { noTestCodeInSrcRule } from "./rules/no-test-code-in-src.ts"
 import { noManualEffectErrorTagRule } from "./rules/no-manual-effect-error-tag.ts"
 import { noManualTagComparisonRule } from "./rules/no-manual-tag-comparison.ts"
 import { noManualTaggedConstructionRule } from "./rules/no-manual-tagged-construction.ts"
+import { noNetworkInTransaction } from "./rules/no-network-in-transaction.ts"
 import { noPackageSpansRule } from "./rules/no-package-spans.ts"
 
 import { noRedactedTelemetry } from "./rules/no-redacted-telemetry.ts"
@@ -31,6 +32,7 @@ const antiSlopEffectPlugin = eslintCompatPlugin({
     "no-manual-effect-error-tag": noManualEffectErrorTagRule,
     "no-manual-tag-comparison": noManualTagComparisonRule,
     "no-manual-tagged-construction": noManualTaggedConstructionRule,
+    "no-network-in-transaction": noNetworkInTransaction,
     "no-package-spans": noPackageSpansRule
   }
 })

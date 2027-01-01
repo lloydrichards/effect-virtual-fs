@@ -1,3 +1,7 @@
+/** @param {string} body */
+const transaction = (body) =>
+  `import { Effect } from "effect"; import { SqlClient } from "effect/sql/SqlClient"; import * as Http from "effect/http/HttpClient"; Effect.gen(function*(){ const sql = yield* SqlClient; ${body} })`
+
 /** Each case runs with only its owning rule enabled, so unrelated diagnostics cannot hide a false positive. */
 export const ruleCases = {
   "anti-slop-effect/no-test-code-in-src": {
@@ -339,6 +343,63 @@ export const ruleCases = {
     ],
     "invalid": [
       "import * as E from \"effect/Effect\"; E.forEach(items, run, { concurrency: items.length })"
+    ]
+  },
+  "anti-slop-effect/no-network-in-transaction": {
+    "valid": [
+      transaction(
+        "const {afterCommit} = sql; yield* sql.withTransaction(afterCommit(Http.get(url).pipe(Effect.ignore)))"
+      ),
+      transaction(
+        "const {withTransaction: tx, afterCommit: defer} = sql; yield* tx(Effect.forEach([Http.get(url).pipe(Effect.ignore)], defer))"
+      ),
+      transaction("yield* sql.withTransaction(Effect.forEach([Http.get(url).pipe(Effect.ignore)], sql.afterCommit))"),
+      transaction("yield* sql.withTransaction(Effect.succeed(Http.get(url)).pipe(Effect.asVoid))"),
+      transaction("const {withTransaction} = cache; yield* withTransaction(Http.get(url))"),
+      transaction(
+        "const raw = sql.withoutTransforms(); yield* raw.withTransaction(sql.afterCommit(Http.get(url).pipe(Effect.ignore)))"
+      ),
+      transaction(
+        "yield* Http.query(url).pipe(Effect.ignore, sql.withoutTransforms().afterCommit, sql.withTransaction)"
+      ),
+      transaction(
+        "const client = (yield* Http.HttpClient).pipe(cache.filterStatusOk); yield* sql.withTransaction(client.query(key))"
+      ),
+      transaction("yield* sql.withTransaction(cache.query(key))"),
+      transaction("yield* job.pipe(sql.withTransaction, Effect.andThen(Http.get(url)))"),
+      transaction("yield* sql.withTransaction(sql.afterCommit(Http.get(url).pipe(Effect.ignore)))"),
+      transaction("yield* sql.withTransaction(Effect.succeed(Http.get(url)))"),
+      transaction("yield* sql.withTransaction(Effect.mapError(job, () => Http.get(url)))"),
+      transaction("yield* sql.withTransaction(Effect.gen(function*(){const Http = cache; yield* Http.get(key)}))")
+    ],
+    "invalid": [
+      transaction("const {get} = yield* Http.HttpClient; yield* sql.withTransaction(get(url))"),
+      transaction("const {withTransaction} = sql; yield* withTransaction(Http.get(url))"),
+      transaction("const {withTransaction: tx} = sql; yield* Http.get(url).pipe(tx)"),
+      transaction("const db = yield* Effect.service(SqlClient); yield* db.withTransaction(Http.get(url))"),
+      transaction(
+        "const client = (yield* Http.HttpClient).pipe(Http.timeout(\"1 second\")); yield* sql.withTransaction(client.get(url))"
+      ),
+      transaction(
+        "const client = Http.timeout(yield* Effect.service(Http.HttpClient), \"1 second\"); yield* sql.withTransaction(client.get(url))"
+      ),
+      transaction("yield* sql.withTransaction(Effect.flatten(Effect.succeed(Http.get(url))))"),
+      transaction("yield* Effect.succeed(Http.get(url)).pipe(Effect.flatten, sql.withTransaction)"),
+      "import { SqlClient } from \"effect/sql/SqlClient\"; import * as Http from \"effect/http/HttpClient\"; import { Effect } from \"effect\"; const run = (sql: SqlClient, other: SqlClient) => {const {afterCommit} = other; return sql.withTransaction(Effect.forEach([Http.get(url).pipe(Effect.ignore)], afterCommit))}",
+      transaction("yield* sql.withTransaction(Http.query(url))"),
+      transaction(
+        "const client = (yield* Http.HttpClient).pipe(Http.filterStatusOk, Http.withScope); yield* sql.withTransaction(client.get(url))"
+      ),
+      transaction(
+        "const client = (yield* Http.HttpClient).pipe(Http.filterStatus(status => status < 400)); yield* sql.withTransaction(client.get(url))"
+      ),
+      transaction(
+        "const client = Http.filterStatus(yield* Http.HttpClient, ok); yield* sql.withTransaction(client.query(url))"
+      ),
+      "import { SqlClient } from \"effect/sql/SqlClient\"; import * as Http from \"effect/http/HttpClient\"; import { Effect } from \"effect\"; const run = (sql: SqlClient, other: SqlClient) => sql.withoutTransforms().withTransaction(other.afterCommit(Http.get(url).pipe(Effect.ignore)))",
+      transaction("yield* sql.withoutTransforms().withTransaction(Http.get(url))"),
+      transaction("yield* Effect.gen(function*(){ yield* Http.post(url) }).pipe(sql.withTransaction)"),
+      transaction("const run = Effect.fn(function*(){ yield* Http.get(url) }, sql.withTransaction)")
     ]
   },
   "anti-slop-effect/no-constant-retry-filter": {
