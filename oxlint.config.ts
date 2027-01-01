@@ -106,7 +106,6 @@ export default defineConfig({
     "typescript/no-namespace": "off",
     "typescript/no-dynamic-delete": "off",
     "typescript/no-invalid-void-type": "off",
-    "typescript/no-unsafe-function-type": "off",
     "typescript/unified-signatures": "off",
     "typescript/no-empty-object-type": "off",
     "typescript/no-confusing-non-null-assertion": "off",
