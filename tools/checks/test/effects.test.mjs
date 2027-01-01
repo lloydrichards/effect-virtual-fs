@@ -1,4 +1,7 @@
+/// <reference types="bun" />
 import { expect, test } from "bun:test"
+import * as Schema from "effect/Schema"
+import { strict as assert } from "node:assert"
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
@@ -6,6 +9,10 @@ import path from "node:path"
 import compiler from "../../../packages/config-typescript/base.json" with { type: "json" }
 import { root } from "../repository.mjs"
 
+/**
+ * @param {string[]} args
+ * @param {string} directory
+ */
 const runDiagnostics = async (args, directory) => {
   // The temporary project has no Git history. Check every fixture line regardless of the PR base.
   const child = Bun.spawn(args, {
@@ -25,12 +32,16 @@ const runDiagnostics = async (args, directory) => {
     throw new Error(`Expected diagnostics from ${args[0]} (exit ${status})\n${stderr}${stdout}`)
   }
 
-  return JSON.parse(stdout).diagnostics
+  /** @type {unknown} */
+  const report = JSON.parse(stdout)
+
+  return report
 }
 
 test("should enforce channel contracts and allow approved experimental modules in both Effect checks", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "vfs-effect-policy-"))
   const workspace = "packages/core"
+  /** @param {string} file */
   const fixturePath = (file) => path.join(directory, workspace, file)
   const preview = "node_modules/@effect-vfs/effect-preview"
   const previewModule = "virtual-file-system/VirtualFileSystem"
@@ -183,6 +194,19 @@ export const typedTry = Effect.try({ try: mayThrow, catch: (cause) => new ReadFa
       ], directory)
     ])
 
+    const isNative = Schema.is(Schema.Struct({
+      diagnostics: Schema.Array(
+        Schema.Struct({ code: Schema.String, filename: Schema.String, severity: Schema.String })
+      )
+    }))
+
+    const isStandalone = Schema.is(Schema.Struct({
+      diagnostics: Schema.Array(Schema.Struct({ name: Schema.String, file: Schema.String, severity: Schema.String }))
+    }))
+
+    assert(isNative(native), "Malformed Oxlint report")
+    assert(isStandalone(standalone), "Malformed Effect diagnostics report")
+
     const channelErrors = [
       "any-unknown-in-error-context:error",
       "any-unknown-in-error-context:error",
@@ -197,25 +221,26 @@ export const typedTry = Effect.try({ try: mayThrow, catch: (cause) => new ReadFa
     const oxlintErrors = [...channelErrors, "typescript(no-explicit-any):error"].sort()
 
     const checks = [
-      [
-        native.map(({ code, filename, severity }) => ({
+      {
+        diagnostics: native.diagnostics.map(({ code, filename, severity }) => ({
           rule: code.replace(/^effecttsgo\((.+)\)$/, "$1"),
           file: path.basename(filename),
           severity
         })),
-        oxlintErrors
-      ],
-      [
-        standalone.map(({ name, file, severity }) => ({
+        expected: oxlintErrors
+      },
+      {
+        diagnostics: standalone.diagnostics.map(({ name, file, severity }) => ({
           rule: name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`),
           file: path.basename(file),
           severity
         })),
-        channelErrors
-      ]
+        expected: channelErrors
+      }
     ]
 
-    for (const [diagnostics, expected] of checks) {
+    for (const { diagnostics, expected } of checks) {
+      /** @param {string} file */
       const rulesIn = (file) =>
         diagnostics.filter((diagnostic) => diagnostic.file === file)
           .map(({ rule, severity }) => `${rule}:${severity}`)
