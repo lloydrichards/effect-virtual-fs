@@ -165,9 +165,9 @@ export const startSession = Effect.fnUntraced(
     handler: Nfs4Handler,
     owner: string,
     fore: Parameters<typeof channel>[2] = {},
-    verifier = new Uint8Array(8),
+    verifier: Uint8Array<ArrayBuffer> = new Uint8Array(8),
     on: Connection = defaultConnection,
-    backSlots = 0,
+    backSlots: number = 0,
     security: WriteOperation = (writer) => writer.write(XdrCodec.array(XdrCodec.uint32), [0]),
     credentials: Credentials = authNone
   ) {

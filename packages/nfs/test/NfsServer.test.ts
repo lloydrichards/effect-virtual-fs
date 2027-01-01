@@ -409,7 +409,11 @@ const replyWords = Effect.fnUntraced(function*(wire: Uint8Array) {
 })
 
 const rpcRequest = Effect.fnUntraced(
-  function*(header: ReadonlyArray<number>, credential = new Uint8Array(8), verifier = new Uint8Array(8)) {
+  function*(
+    header: ReadonlyArray<number>,
+    credential: Uint8Array = new Uint8Array(8),
+    verifier: Uint8Array = new Uint8Array(8)
+  ) {
     const writer = requestWriter()
     yield* writeWords(writer, header)
     yield* writer.appendEncoded(credential)
@@ -2728,9 +2732,9 @@ const startSession = Effect.fnUntraced(
     handler: WireClient,
     owner: string,
     fore: Parameters<typeof channel>[2] = {},
-    verifier = new Uint8Array(8),
+    verifier: Uint8Array<ArrayBuffer> = new Uint8Array(8),
     on: WireConnection = defaultConnection,
-    backSlots = 0,
+    backSlots: number = 0,
     security: WriteOperation = (writer) => writer.write(Xdr.array(Xdr.uint32), [0]),
     credentials: Credentials = { _tag: "None" }
   ) {
@@ -11852,45 +11856,47 @@ describe("Setattr over TCP", () => {
         yield* writer.write(Xdr.opaque(), yield* values.finish)
       })
 
-  const setup = Effect.fnUntraced(function*(mapped = false, writable = true, mappedUid = 1000) {
-    const caller = yield* Vfs.Caller
-    yield* caller.writeFile("/file", new Uint8Array([1, 2]), {
-      access: "write",
-      create: "exclusive"
-    })
-
-    const guest = mapped ?
-      yield* Testing.callerAs({
-        uid: mappedUid,
-        gid: 1000,
-        groups: [1001],
-        privileged: false
-      }) :
-      undefined
-
-    if (guest !== undefined) {
-      const reference = yield* caller.lookup(Vfs.Entry(yield* caller.root, new TextEncoder().encode("file")))
-      yield* caller.chown(reference, {
-        uid: 1000,
-        gid: 1000
+  const setup = Effect.fnUntraced(
+    function*(mapped: boolean = false, writable: boolean = true, mappedUid: number = 1000) {
+      const caller = yield* Vfs.Caller
+      yield* caller.writeFile("/file", new Uint8Array([1, 2]), {
+        access: "write",
+        create: "exclusive"
       })
+
+      const guest = mapped ?
+        yield* Testing.callerAs({
+          uid: mappedUid,
+          gid: 1000,
+          groups: [1001],
+          privileged: false
+        }) :
+        undefined
+
+      if (guest !== undefined) {
+        const reference = yield* caller.lookup(Vfs.Entry(yield* caller.root, new TextEncoder().encode("file")))
+        yield* caller.chown(reference, {
+          uid: 1000,
+          gid: 1000
+        })
+      }
+
+      const overrides = { writable }
+
+      const { client, handler, session } = yield* openWireSession(
+        caller,
+        "setattr-client",
+        guest === undefined ? overrides : { ...overrides, mappedCaller: guest }
+      )
+
+      return {
+        caller,
+        client,
+        handler,
+        session
+      }
     }
-
-    const overrides = { writable }
-
-    const { client, handler, session } = yield* openWireSession(
-      caller,
-      "setattr-client",
-      guest === undefined ? overrides : { ...overrides, mappedCaller: guest }
-    )
-
-    return {
-      caller,
-      client,
-      handler,
-      session
-    }
-  })
+  )
 
   const run = Effect.fnUntraced(
     function*(
@@ -13146,7 +13152,7 @@ describe("Filehandles over TCP", () => {
   })
 
   const serve = Effect.fnUntraced(
-    function*(volume: Vfs.Volume, owner: string, serverGeneration = new Uint8Array(16).fill(7)) {
+    function*(volume: Vfs.Volume, owner: string, serverGeneration: Uint8Array = new Uint8Array(16).fill(7)) {
       const handler = yield* wireClient(yield* volume.caller(), { generation: serverGeneration }).pipe(
         Effect.provideService(Vfs.Volume, volume)
       )
