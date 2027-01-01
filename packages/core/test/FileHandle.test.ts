@@ -647,8 +647,9 @@ describe("handle lifecycles", () => {
             // Returns only once the waiting close has stopped, which must not wait for the held commit.
             yield* Fiber.interrupt(closing)
             yield* finish
-            yield* handle.stat
+            assert.strictEqual((yield* handle.stat).kind, kind)
             yield* handle.close
+            assert.strictEqual((yield* Effect.flip(handle.stat)).code, "InvalidHandle")
           })
       )
     })

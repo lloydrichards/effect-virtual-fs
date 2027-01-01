@@ -157,8 +157,9 @@ it.layer(migrated)("SQLite checkpoints", (it) => {
       const mutableLimits = { ...limits }
       const store = yield* CheckpointStore.make(mutableLimits)
       mutableLimits.maxEncodedBytes = ByteSize.zero
-      yield* store.save("kept", yield* snapshot)
-      yield* store.load("kept")
+      const original = yield* snapshot
+      yield* store.save("kept", original)
+      assert.deepStrictEqual(yield* Vfs.encodeSnapshot(yield* store.load("kept")), yield* Vfs.encodeSnapshot(original))
     }))
 
   it.effect("should accept exact large byte limits when they exceed safe integers", () =>
@@ -171,16 +172,24 @@ it.layer(migrated)("SQLite checkpoints", (it) => {
         maxDecodedBytes: exactLimit
       })
 
-      yield* exactStore.save("exact", yield* snapshot)
-      yield* exactStore.load("exact")
+      const original = yield* snapshot
+      yield* exactStore.save("exact", original)
+      assert.deepStrictEqual(
+        yield* Vfs.encodeSnapshot(yield* exactStore.load("exact")),
+        yield* Vfs.encodeSnapshot(original)
+      )
     }))
 
   it.effect("should preserve checkpoints when startup migration runs again", () =>
     Effect.gen(function*() {
       const store = yield* CheckpointStore.make(limits)
-      yield* store.save("migration-retry", yield* snapshot)
+      const original = yield* snapshot
+      yield* store.save("migration-retry", original)
       yield* CheckpointStore.migrate
-      yield* store.load("migration-retry")
+      assert.deepStrictEqual(
+        yield* Vfs.encodeSnapshot(yield* store.load("migration-retry")),
+        yield* Vfs.encodeSnapshot(original)
+      )
     }))
 
   it.effect("should name limits when checkpoint configuration is invalid", () =>
