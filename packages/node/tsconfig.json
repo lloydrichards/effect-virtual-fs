@@ -2,6 +2,11 @@
   "extends": "@repo/config-typescript/base.json",
   "compilerOptions": {
     "rootDir": ".",
+    "allowJs": true,
+    "checkJs": true,
+    "paths": {
+      "@effect-vfs/node": ["./src/index.ts"]
+    },
     "lib": [
       "ES2023",
       "DOM",
@@ -16,6 +21,7 @@
     "src/**/*.ts",
     "test/**/*.ts",
     "mounted/**/*.ts",
+    "mounted/**/*.mjs",
     "benchmarks/**/*.bench.ts"
   ]
 }
