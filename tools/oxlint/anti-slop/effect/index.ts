@@ -11,7 +11,7 @@ import { noRedactedTelemetry } from "./rules/no-redacted-telemetry.ts"
 import { noUnboundedRetryRule } from "./rules/no-unbounded-retry.ts"
 import { requireCauseWhenNarrowingRule } from "./rules/require-cause-when-narrowing.ts"
 import { noDetachedFiber, noUnboundedBuffer } from "./rules/resource-lifetime.ts"
-import { noInputSizedConcurrency, reviewRetryFilter } from "./rules/review-options.ts"
+import { noConstantRetryFilter, noInputSizedConcurrency, reviewRetryFilter } from "./rules/review-options.ts"
 import { throwInEffectGenRule } from "./rules/throw-in-effect-gen.ts"
 
 /** Oxlint rules for the repository’s Effect conventions. */
@@ -24,6 +24,7 @@ const antiSlopEffectPlugin = eslintCompatPlugin({
     "no-redacted-telemetry": noRedactedTelemetry,
     "no-unbounded-retry": noUnboundedRetryRule,
     "no-input-sized-concurrency": noInputSizedConcurrency,
+    "no-constant-retry-filter": noConstantRetryFilter,
     "review-retry-filter": reviewRetryFilter,
     "throw-in-effect-gen": throwInEffectGenRule,
     "require-cause-when-narrowing": requireCauseWhenNarrowingRule,

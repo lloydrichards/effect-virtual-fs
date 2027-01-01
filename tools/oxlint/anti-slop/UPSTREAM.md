@@ -88,3 +88,9 @@ Assertion identity comparisons preserve whitespace inside string keys.
 The retry rule resolves test aliases, shared options and imports of `flakyTest` from `@effect/vitest`.
 It checks nested `test` settings in Vite or Vitest configuration.
 The local versions use checked indexed access and omit unused vendor types and unrelated rules.
+
+## Production rule ports
+
+Source for the following ports is [effect-atproto 2c4411cc](https://github.com/lloydrichards/effect-atproto/tree/2c4411cc3ccc8d053d5d1d7ff26e1cab14cd165e/tools/oxlint/anti-slop).
+The retry checks share local import and mutation analysis. A constant predicate that always continues is an error.
+Retry limits without a predicate remain advisory. The single-return helper stays private to the rule.

@@ -341,8 +341,33 @@ export const ruleCases = {
       "import * as E from \"effect/Effect\"; E.forEach(items, run, { concurrency: items.length })"
     ]
   },
+  "anti-slop-effect/no-constant-retry-filter": {
+    "valid": [
+      "import { Effect, Function as F } from \"effect\"; Effect.retry(job, { while: () => true, ...options })",
+      "import { Effect, Function as F } from \"effect\"; Effect.retry(job, { ...options, get while() { return transient } })",
+      "import { Effect, Function as F } from \"effect\"; const p = { keep: F.constTrue }; const run = () => Effect.retry(job, { while: p.keep }); p.keep = transient; run()",
+      "import { Effect, Function as F } from \"effect\"; Effect.retry(job, { ...{ while: F.constTrue }, while: transient })",
+      "import { Effect } from \"effect\"; const p = { keep: () => true }; const run = () => Effect.retry(job, { while: p.keep }); p.keep = transient; run()",
+      "import { Effect } from \"effect\"; Effect.retry({ times: 2 })",
+      "import { Effect } from \"effect\"; Effect.retry({ while: () => false, until: () => true })",
+      "import { Effect } from \"effect\"; Effect.retry({ while: err => err.transient })",
+      "import { Effect } from \"effect\"; function run(Effect) { Effect.retry({ while: () => true }) }",
+      "import { Effect } from \"effect\"; const opts = { while: () => true }; Effect.retry(opts); opts.while = transient",
+      "import { Effect } from \"effect\"; Effect.retry({ while: () => { if (ok) return true } })"
+    ],
+    "invalid": [
+      "import { Effect, Function as F } from \"effect\"; Effect.retry(job, { ...options, while: () => true })",
+      "import { Effect, Function as F } from \"effect\"; const filters = { keep: F.constTrue }; Effect.retry(job, { while: filters.keep })",
+      "import { Effect, Function as F } from \"effect\"; const { stop } = { stop: F.constFalse }; Effect.retry(job, { until: stop })",
+      "import { Effect } from \"effect\"; const p = { keep: () => true }; Effect.retry(job, { while: p.keep })",
+      "import { Effect } from \"effect\"; Effect.retry(job, { times: 2, while: () => true })",
+      "import { retry as again } from \"effect/Effect\"; const keep = () => { return false }; again({ until: keep })",
+      "import { Effect as E, Function as F } from \"effect\"; E.retry({ while: F.constTrue })"
+    ]
+  },
   "anti-slop-effect/review-retry-filter": {
     "valid": [
+      "import { Effect } from \"effect\"; Effect.retry(job, { times: 2, get while() { return transient } })",
       "import { Effect } from \"effect\"; Effect.retry(request, { times: 2, while: transient })"
     ],
     "invalid": [
