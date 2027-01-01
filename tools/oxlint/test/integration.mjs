@@ -5,6 +5,7 @@ import path from "node:path"
 
 import policy from "../../../oxlint.config.ts"
 
+import { policies } from "../../checks/repository.mjs"
 import { lintRootFixtures, parseReport } from "./root-fixtures.mjs"
 import { checkSuppressionIntegration } from "./suppressions.mjs"
 
@@ -46,8 +47,15 @@ export const first = (items: ReadonlyArray<string>) => items[0]!
     "Non-null assertions must fail in public and internal source, tests and applications"
   )
 
+  const productionFiles = Object.entries(policies).flatMap(([directory, policy]) => {
+    if (policy.kind !== "application" && policy.kind !== "library") return []
+
+    return [directory === "apps/docs" ? "apps/docs/app/fixture.tsx" : directory + "/src/fixture.ts"]
+  })
+
   const unsafeFiles = [
-    applicationFile,
+    ...productionFiles,
+    internalFile,
     testFile,
     "packages/nfs/benchmarks/fixture.ts",
     "apps/docs/scripts/fixture.ts",
@@ -82,6 +90,18 @@ export const get = () => data
       `${code} must fail across source, tests, benchmarks and tooling`
     )
   }
+
+  const executor = await lintRootFixtures(Object.fromEntries(
+    productionFiles.map((file) => [file, "new Promise(resolve => start(resolve))"])
+  ))
+
+  assert.deepEqual(executor.participants, [...productionFiles].sort())
+  assert.deepEqual(
+    executor.diagnostics.filter(({ code }) => code === "eslint(no-promise-executor-return)")
+      .map(({ filename, severity }) => `${filename} ${severity}`).sort(),
+    productionFiles.map((file) => `${file} error`).sort(),
+    "Every handwritten library and app must reject ignored Promise executor returns"
+  )
 
   const aliasRule = "anti-slop(require-public-internal-alias-type)"
 
