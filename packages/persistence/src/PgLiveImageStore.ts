@@ -51,6 +51,8 @@ const Row = Schema.Array(Schema.Struct({
 
 const Columns = Schema.Array(Schema.Struct({ name: Schema.String, type: Schema.String, required: Schema.Boolean }))
 
+const expectedColumns = [["volume_key", "text"], ["generation", "bigint"], ["image", "bytea"], ["digest", "text"]]
+
 const Table = Schema.Array(Schema.Struct({ compatible: Schema.Boolean }))
 
 /**
@@ -143,12 +145,10 @@ export const layer = (options: Options): Layer.Layer<
         Effect.mapError((cause) => opening.fail("IncompatibleStore", cause))
       )
 
-      const expected = [["volume_key", "text"], ["generation", "bigint"], ["image", "bytea"], ["digest", "text"]]
-
       if (
-        columns.length !== expected.length ||
+        columns.length !== expectedColumns.length ||
         columns.some((column, index) =>
-          column.name !== expected[index]?.[0] || column.type !== expected[index][1] || !column.required
+          column.name !== expectedColumns[index]?.[0] || column.type !== expectedColumns[index][1] || !column.required
         )
       ) return yield* opening.fail("IncompatibleStore")
 
@@ -164,8 +164,8 @@ export const layer = (options: Options): Layer.Layer<
               [Number(maxImage), options.key]
             ).pipe(
               Effect.mapError((cause) => loading.fail("Storage", cause)),
-              Effect.flatMap((rows) =>
-                Schema.decodeUnknownEffect(Row)(rows).pipe(
+              Effect.flatMap((result) =>
+                Schema.decodeUnknownEffect(Row)(result).pipe(
                   Effect.mapError((cause) => loading.fail("CorruptStore", cause))
                 )
               )

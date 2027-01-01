@@ -292,8 +292,8 @@ export class CheckpointStore extends Context.Service<CheckpointStore, {
       table: "effect_vfs_checkpoint_migrations",
       loader: Migrator.fromRecord({
         "001_checkpoints": Effect.gen(function*() {
-          const sql = yield* SqlClient
-          yield* sql`CREATE TABLE effect_vfs_checkpoints (
+          const migration = yield* SqlClient
+          yield* migration`CREATE TABLE effect_vfs_checkpoints (
           name TEXT NOT NULL PRIMARY KEY,
           image BLOB NOT NULL CHECK(typeof(image) = 'blob')
         )`
