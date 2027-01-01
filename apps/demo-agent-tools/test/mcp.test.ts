@@ -64,7 +64,7 @@ const stop = Effect.fnUntraced(function*(child: ChildProcessWithoutNullStreams) 
   }
 })
 
-const connect = Effect.fnUntraced(function*(protocolVersion = "2025-11-25", entry = "mcp.ts") {
+const connect = Effect.fnUntraced(function*(protocolVersion: string = "2025-11-25", entry: string = "mcp.ts") {
   const child = yield* Effect.acquireRelease(
     Effect.sync(() =>
       spawn("bun", [fileURLToPath(new URL(`../src/${entry}`, import.meta.url))], {
@@ -273,10 +273,15 @@ it.live("should serve captured artifacts and preserve the base when Code Mode ru
       ok: true,
       value: {
         original: "# Release plan\n\nRelease on Friday.\n",
-        kind: "file",
-        names: expect.arrayContaining(["report.txt"])
+        kind: "file"
       }
     })
+
+    const { value } = yield* Schema.decodeUnknownEffect(Schema.Struct({
+      value: Schema.Struct({ names: Schema.Array(Schema.String) })
+    }))(first.execution)
+
+    expect(value.names).toContain("report.txt")
     expect(first.changes.map((change) => `${change._tag}:${change.path}`).sort((a, b) => a.localeCompare(b))).toEqual([
       "Added:report.txt",
       "Updated:plans/draft.md"
