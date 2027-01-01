@@ -30,7 +30,7 @@ export function tileState(tile?: TileView) {
       return "Visible"
     case "failed":
       return "Failed"
-    default:
+    case undefined:
       return "Queued"
   }
 }
