@@ -10,6 +10,15 @@ export const byteAt = (bytes: Uint8Array, index: number): number => {
   return byte
 }
 
+/** @internal */
+export const utf8CodePointBytes = (point: number): bigint => {
+  if (point < 0x80) return 1n
+
+  if (point < 0x800) return 2n
+
+  return point < 0x10000 ? 3n : 4n
+}
+
 const compareBytes = (left: Uint8Array, right: Uint8Array): -1 | 0 | 1 => {
   const length = Math.min(left.length, right.length)
 
@@ -20,7 +29,9 @@ const compareBytes = (left: Uint8Array, right: Uint8Array): -1 | 0 | 1 => {
     if (l !== r) return l < r ? -1 : 1
   }
 
-  return left.length === right.length ? 0 : left.length < right.length ? -1 : 1
+  if (left.length === right.length) return 0
+
+  return left.length < right.length ? -1 : 1
 }
 
 /** @internal */

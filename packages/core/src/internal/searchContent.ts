@@ -4,7 +4,7 @@ import * as RegExp from "effect/RegExp"
 import * as Schema from "effect/Schema"
 import type { CountResult, LineResult } from "../Search.js"
 import type { Snapshot } from "../Snapshot.js"
-import { byteAt } from "./bytes.js"
+import { byteAt, utf8CodePointBytes } from "./bytes.js"
 import * as Glob from "./glob.js"
 import * as Visitor from "./search.js"
 import {
@@ -32,7 +32,13 @@ const stepBytes = 4_096
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
 
 // Valid UTF-8 has one scalar per leading byte; classification proves these widths.
-const scalarWidth = (byte: number): number => byte < 0x80 ? 1 : byte < 0xe0 ? 2 : byte < 0xf0 ? 3 : 4
+const scalarWidth = (byte: number): number => {
+  if (byte < 0x80) return 1
+
+  if (byte < 0xe0) return 2
+
+  return byte < 0xf0 ? 3 : 4
+}
 
 const classify = Effect.fnUntraced(function*(data: Uint8Array) {
   let binary = false
@@ -123,7 +129,7 @@ export const evaluate = Effect.fnUntraced(function*<M extends Mode>(snapshot: Sn
     const scalar = source.codePointAt(index)
 
     if (scalar === undefined) break
-    sourceBytes += scalar < 0x80 ? 1n : scalar < 0x800 ? 2n : scalar < 0x10000 ? 3n : 4n
+    sourceBytes += utf8CodePointBytes(scalar)
 
     if (sourceBytes > limits.maxPatternBytes) {
       return yield* new QueryFailure({
@@ -141,7 +147,7 @@ export const evaluate = Effect.fnUntraced(function*<M extends Mode>(snapshot: Sn
     }
   }
 
-  const pattern = yield* Effect.try({
+  const expression = yield* Effect.try({
     try: () =>
       new globalThis.RegExp(
         Pattern.match(query.pattern, {
@@ -226,7 +232,7 @@ export const evaluate = Effect.fnUntraced(function*<M extends Mode>(snapshot: Sn
         if (mode === "countLines" && cursor.count > 0) {
           yield* reserve(BigInt(cursor.entry.pathBytes) + 8n, cursor.entry.path)
 
-          // SAFETY: The countLines branch selects the corresponding generic row type.
+          // SAFETY: The mode guard narrows the value to "countLines", but M stays generic in ContentRows[M].
           return { path: cursor.entry.path, count: cursor.count } as ContentRows[M]
         }
 
@@ -257,8 +263,8 @@ export const evaluate = Effect.fnUntraced(function*<M extends Mode>(snapshot: Sn
       cursor.lineNumber++
       const line = decoder.decode(cursor.data.subarray(start, end))
       meter.work.lineEvaluations++
-      const match = mode === "lines" ? pattern.exec(line) : pattern.test(line)
-      // Regex calls themselves are synchronous; only owned work is interruptible.
+      const match = mode === "lines" ? expression.exec(line) : expression.test(line)
+      // A native regex call cannot be interrupted, so allow cancellation between lines.
       yield* Effect.yieldNow
 
       if (!match) continue
@@ -270,7 +276,7 @@ export const evaluate = Effect.fnUntraced(function*<M extends Mode>(snapshot: Sn
         yield* reserve(BigInt(cursor.entry.pathBytes), cursor.entry.path)
         current = undefined
 
-        // SAFETY: The files branch selects the corresponding generic row type.
+        // SAFETY: A true result comes from test. Only files mode can emit it before the end of the file.
         return cursor.entry.path as ContentRows[M]
       }
 
@@ -292,7 +298,7 @@ export const evaluate = Effect.fnUntraced(function*<M extends Mode>(snapshot: Sn
 
       yield* reserve(BigInt(cursor.entry.pathBytes + 16 + excerptEnd - range.start), cursor.entry.path)
 
-      // SAFETY: The files and countLines branches returned or continued above; this is a lines row.
+      // SAFETY: Only lines mode calls exec, so a match array guarantees the row includes byte offsets.
       return {
         path: cursor.entry.path,
         lineNumber: cursor.lineNumber,

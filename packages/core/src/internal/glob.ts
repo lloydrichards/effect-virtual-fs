@@ -7,6 +7,7 @@
 import * as Arr from "effect/Array"
 import * as ByteSize from "effect/ByteSize"
 import * as Effect from "effect/Effect"
+import { utf8CodePointBytes } from "./bytes.js"
 import { BudgetExceeded, type Kind, type Limits, type Meter, QueryFailure } from "./searchModel.js"
 
 type Atom = { readonly low: number; readonly high: number }
@@ -69,7 +70,7 @@ export const compile = Effect.fnUntraced(function*(
         return yield* fail(source, "Patterns require Unicode scalar values without NUL")
       }
 
-      sourceBytes += BigInt(point <= 0x7f ? 1 : point <= 0x7ff ? 2 : point <= 0xffff ? 3 : 4)
+      sourceBytes += utf8CodePointBytes(point)
 
       if (sourceBytes > ByteSize.toBigInt(limits.maxPatternBytes)) {
         return yield* fail(source, "Pattern byte limit exceeded", "maxPatternBytes")
