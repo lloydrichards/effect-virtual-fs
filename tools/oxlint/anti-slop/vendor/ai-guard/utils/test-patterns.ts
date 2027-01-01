@@ -21,6 +21,7 @@ export interface TestCall {
   title: string
   modifiers: Set<TestModifier>
   property: boolean
+  effect: boolean
   callback: TestCallback | null
 }
 
@@ -167,7 +168,8 @@ export function getTestCall(node: TSESTree.CallExpression): TestCall | null {
     // it('title') with no body is a pending test in Mocha/Jasmine
     modifiers.add("todo")
   }
-  return { kind, node, title: getTitleText(titleArg), modifiers, property, callback }
+  const effect = resolved.props.includes("effect") || resolved.props.includes("live")
+  return { kind, node, title: getTitleText(titleArg), modifiers, property, effect, callback }
 }
 
 // ─── Assertions ─────────────────────────────────────────────────────────────

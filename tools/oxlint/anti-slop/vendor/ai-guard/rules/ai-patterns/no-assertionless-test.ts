@@ -1,5 +1,13 @@
 import { defineRule, type ESTree as TSESTree } from "@oxlint/plugins"
-import { collectEffectModuleNames, moduleCallName, moduleMemberName } from "../../../../effect/shared/effect-modules.ts"
+import {
+  collectEffectModuleNames,
+  genFunction,
+  moduleCallName,
+  moduleMemberName,
+  pipeReceiver,
+  resolveInitializer,
+  returnedExpressions
+} from "../../../../effect/shared/effect-modules.ts"
 import { resolveVariable } from "../../../../shared/scope.ts"
 import { someDescendant } from "../../utils/ast-helpers.ts"
 import { isTestFile } from "../../utils/file-context.ts"
@@ -20,14 +28,17 @@ const E2E_MODULES = new Set(["@playwright/test", "playwright/test"])
 
 const lazyEffects = new Set(["sync", "suspend", "gen", "promise", "try", "tryPromise", "callback"])
 
+type AssertionScope = "test" | "helper" | "plain"
+
 type FunctionNode = TSESTree.Function | TSESTree.ArrowFunctionExpression
 
 // Property tests fail when their callback returns false, including an Effect that succeeds with false.
-function returnsPredicate(body: TSESTree.Node): boolean {
+function returnsPredicate(body: TSESTree.Node, unwrapEffect = true): boolean {
   if (body.type === "BlockStatement") {
     return someDescendant(
       body,
-      (node) => node.type === "ReturnStatement" && node.argument != null && returnsPredicate(node.argument),
+      (node) =>
+        node.type === "ReturnStatement" && node.argument != null && returnsPredicate(node.argument, unwrapEffect),
       { skipFunctions: true }
     )
   }
@@ -36,7 +47,7 @@ function returnsPredicate(body: TSESTree.Node): boolean {
   }
   if (body.type === "UnaryExpression") return body.operator === "!"
   if (
-    body.type !== "CallExpression" || body.callee.type !== "MemberExpression" ||
+    !unwrapEffect || body.type !== "CallExpression" || body.callee.type !== "MemberExpression" ||
     body.callee.object.type !== "Identifier" || body.callee.object.name !== "Effect" ||
     body.callee.property.type !== "Identifier"
   ) return false
@@ -89,18 +100,6 @@ function usesDoneAsAssertion(callback: FunctionNode): boolean {
   })
 }
 
-function calleeName(node: TSESTree.CallExpression): string | null {
-  if (node.callee.type === "Identifier") return node.callee.name
-  if (
-    node.callee.type === "MemberExpression" &&
-    node.callee.object.type === "ThisExpression" &&
-    node.callee.property.type === "Identifier"
-  ) {
-    return node.callee.property.name
-  }
-  return null
-}
-
 export const noAssertionlessTest = defineRule({
   meta: {
     type: "problem",
@@ -109,8 +108,7 @@ export const noAssertionlessTest = defineRule({
     },
     schema: [],
     messages: {
-      noAssertions:
-        "Review test \"{{title}}\" for an observable outcome. No explicit assertion was recognized. A yielded operation may itself be the check."
+      noAssertions: "No assertion recognized in \"{{title}}\". Check an observable result, error or state change."
     }
   },
   create(context) {
@@ -118,7 +116,8 @@ export const noAssertionlessTest = defineRule({
     if (!isTestFile(filename)) return {}
 
     const tests: TestCall[] = []
-    const functions = new Map<string, FunctionNode>()
+    const functions = new Set<FunctionNode>()
+    const methods = new Map<string, FunctionNode>()
 
     return {
       CallExpression(node): void {
@@ -126,7 +125,7 @@ export const noAssertionlessTest = defineRule({
         if (test?.kind === "test") tests.push(test)
       },
       FunctionDeclaration(node): void {
-        if (node.id) functions.set(node.id.name, node)
+        if (node.id) functions.add(node)
       },
       VariableDeclarator(node): void {
         if (
@@ -134,13 +133,14 @@ export const noAssertionlessTest = defineRule({
           (node.init?.type === "ArrowFunctionExpression" ||
             node.init?.type === "FunctionExpression")
         ) {
-          functions.set(node.id.name, node.init)
+          functions.add(node.init)
         }
       },
       MethodDefinition(node): void {
         // Abstract/overload signatures (TSEmptyBodyFunctionExpression) have no body to inspect.
         if (node.key.type === "Identifier" && node.value.type === "FunctionExpression") {
-          functions.set(node.key.name, node.value)
+          functions.add(node.value)
+          methods.set(node.key.name, node.value)
         }
       },
 
@@ -156,23 +156,45 @@ export const noAssertionlessTest = defineRule({
         const bindings = collectAssertionBindings(program)
         const names = collectEffectModuleNames(context.sourceCode)
 
-        // Constructing a lazy Effect as a standalone statement never runs its callback.
-        const discardedEffect = (node: TSESTree.Node) => {
-          if (node.type !== "ExpressionStatement") return false
-          let expression = node.expression
+        const helperBody = (node: TSESTree.Node) => {
+          if (node.type !== "CallExpression" || node.callee.type !== "Identifier") return null
+          const binding = resolveVariable(context.sourceCode, node.callee)?.defs[0]?.node
+          if (
+            binding?.type !== "VariableDeclarator" || binding.id.type !== "Identifier" ||
+            binding.parent?.type !== "VariableDeclaration" || binding.parent.kind !== "const" ||
+            binding.init?.type !== "CallExpression" || binding.init.arguments.length !== 1 ||
+            moduleCallName(binding.init, names, "Effect") !== "fnUntraced"
+          ) return null
+          const fn = binding.init.arguments[0]
+          return fn?.type === "FunctionExpression" && fn.generator ? fn.body : null
+        }
+
+        const isRunner = (step: TSESTree.Node) => {
+          const runner = moduleMemberName(step, names, "Effect") ?? moduleCallName(step, names, "Effect")
+          return runner !== null && /^run[A-Z]/.test(runner)
+        }
+
+        // A runner consumes the effect even if the result of the pipeline is discarded.
+        const lazySource = (node: TSESTree.Node) => {
+          let expression = node
           while (
             expression.type === "CallExpression" && expression.callee.type === "MemberExpression" &&
             !expression.callee.computed && expression.callee.property.type === "Identifier" &&
             expression.callee.property.name === "pipe" && expression.callee.object.type === "CallExpression"
           ) {
-            if (
-              expression.arguments.some((step) => {
-                const runner = moduleMemberName(step, names, "Effect") ?? moduleCallName(step, names, "Effect")
-                return runner !== null && /^run[A-Z]/.test(runner)
-              })
-            ) return false
+            if (expression.arguments.some(isRunner)) return null
             expression = expression.callee.object
           }
+          return expression
+        }
+
+        // Neither defining a helper nor dropping an assertRead() effect runs its generator.
+        const discardedEffect = (node: TSESTree.Node) => {
+          if (moduleCallName(node, names, "Effect") === "fnUntraced") return true
+          if (node.type !== "ExpressionStatement") return false
+          const expression = lazySource(node.expression)
+          if (expression === null) return false
+          if (helperBody(expression) !== null) return true
           const name = moduleCallName(expression, names, "Effect")
           if (name !== null) return lazyEffects.has(name)
           if (expression.type !== "CallExpression" || expression.callee.type !== "MemberExpression") return false
@@ -182,13 +204,101 @@ export const noAssertionlessTest = defineRule({
             lazyEffects.has(property.name)
         }
 
+        // Resource helpers such as withTemp yield the result of their callback.
+        // Merely passing a callback to sync or succeed leaves its returned Effect lazy.
+        const consumesCallback = (call: TSESTree.CallExpression) => {
+          if (moduleCallName(call, names, "Effect") === "suspend") return true
+          if (call.callee.type !== "Identifier") return false
+          const fn = resolveInitializer(context.sourceCode, call.callee)
+          if (
+            fn?.type !== "ArrowFunctionExpression" && fn?.type !== "FunctionDeclaration" &&
+            fn?.type !== "FunctionExpression"
+          ) return false
+          const param = fn.params[0]
+          if (param?.type !== "Identifier") return false
+          return returnedExpressions(fn).some((value) => {
+            const effect = lazySource(value)
+            if (effect?.type !== "CallExpression") return false
+            const inner = moduleCallName(effect, names, "Effect") === "scoped" ? effect.arguments[0] : effect
+            const gen = inner && genFunction(inner, names)
+            if (!gen?.generator || !gen.body) return false
+            return someDescendant(
+              gen.body,
+              (node) =>
+                node.type === "YieldExpression" && node.delegate && node.argument?.type === "CallExpression" &&
+                node.argument.callee.type === "Identifier" &&
+                resolveVariable(context.sourceCode, node.argument.callee)?.defs[0]?.name === param,
+              { skipFunctions: true }
+            )
+          })
+        }
+
+        // Follow an Effect to its consumer. A yield only runs when its enclosing
+        // generator runs, and returning an Effect from a generator does not run it.
+        const consumed = (call: TSESTree.CallExpression, root: TSESTree.Node, mode: AssertionScope) => {
+          let source = call
+          while (true) {
+            if (source === root) return mode === "test"
+            const parent = source.parent
+            if (parent?.type === "CallExpression" && parent.arguments[0] === source) {
+              if (isRunner(parent)) return true
+              if (moduleCallName(parent, names, "Effect") !== "scoped") return false
+              source = parent
+              continue
+            }
+            const pipe = parent?.parent
+            if (pipe?.type === "CallExpression" && pipeReceiver(pipe) === source) {
+              if (pipe.arguments.some(isRunner)) return true
+              source = pipe
+              continue
+            }
+            const yielded = parent?.type === "YieldExpression" && parent.delegate
+            if (!yielded && parent?.type !== "ReturnStatement" && parent?.type !== "ArrowFunctionExpression") {
+              return false
+            }
+            let owner: TSESTree.Node | undefined | null = parent
+            while (
+              owner && owner !== root && owner.type !== "FunctionExpression" &&
+              owner.type !== "ArrowFunctionExpression" && owner.type !== "FunctionDeclaration"
+            ) {
+              owner = owner.parent
+            }
+            if (owner === root) return yielded ? mode === "helper" : mode === "test"
+            const wrapper = owner?.parent
+            if (wrapper?.type !== "CallExpression" || wrapper.arguments[0] !== owner) return false
+            if (yielded ? moduleCallName(wrapper, names, "Effect") !== "gen" : !consumesCallback(wrapper)) return false
+            source = wrapper
+          }
+        }
+
+        const shadowedAssertion = (call: TSESTree.CallExpression) => {
+          let id = call.callee
+          while (id.type === "MemberExpression") id = id.object
+          if (id.type !== "Identifier") return false
+          const def = resolveVariable(context.sourceCode, id)?.defs[0]
+          if (!def || def.type === "ImportBinding") return false
+          if (bindings.has(id.name)) return def.node.parent?.parent !== program
+          return def.type === "Parameter" && call.callee === id
+        }
+
         // Local helpers that assert (directly, or through another asserting helper).
-        const assertingHelpers = new Set<string>()
-        const containsAssertion = (root: TSESTree.Node, ctx: AssertionContext): boolean =>
+        const assertingHelpers = new Set<TSESTree.Node>()
+        const containsAssertion = (
+          root: TSESTree.Node,
+          ctx: AssertionContext,
+          mode: AssertionScope = "plain",
+          visited = new Set<TSESTree.Node>()
+        ): boolean =>
           someDescendant(root, (n) => {
             if (n.type === "ThrowStatement") return true
             if (n.type !== "CallExpression") return false
-            if (getAssertionKind(n, ctx) !== null) return true
+            const helper = helperBody(n)
+            if (helper !== null) {
+              if (visited.has(helper) || !consumed(n, root, mode)) return false
+              visited.add(helper)
+              return containsAssertion(helper, { bindings }, "helper", visited)
+            }
+            if (getAssertionKind(n, ctx) !== null && !shadowedAssertion(n)) return true
             // The docs browser commands own Playwright checks and fail the returned promise.
             if (
               n.callee.type === "MemberExpression" && n.callee.object.type === "Identifier"
@@ -202,16 +312,38 @@ export const noAssertionlessTest = defineRule({
                 && binding.parent.source.value === "vitest/browser"
               ) return true
             }
-            const name = calleeName(n)
-            return name !== null && assertingHelpers.has(name)
-          }, { skipChildren: discardedEffect })
+            if (n.callee.type === "Identifier") {
+              const fn = resolveInitializer(context.sourceCode, n.callee)
+              return fn !== null && assertingHelpers.has(fn)
+            }
+            if (
+              n.callee.type !== "MemberExpression" || n.callee.object.type !== "ThisExpression" ||
+              n.callee.property.type !== "Identifier"
+            ) return false
+            const method = methods.get(n.callee.property.name)
+            return method !== undefined && assertingHelpers.has(method)
+          }, {
+            skipChildren(node) {
+              if (node.type === "FunctionDeclaration") return true
+              if (node.type !== "FunctionExpression" && node.type !== "ArrowFunctionExpression") {
+                return discardedEffect(node)
+              }
+              const call = node.parent
+              if (mode !== "helper") return call?.type === "VariableDeclarator"
+              if (call?.type !== "CallExpression" || call.arguments[0] !== node) return true
+              const generator = node.type === "FunctionExpression" && node.generator
+              const name = moduleCallName(call, names, "Effect")
+              if (generator ? name !== "gen" : name !== "sync" && !consumesCallback(call)) return true
+              return !consumed(call, root, mode)
+            }
+          })
 
         for (let pass = 0; pass < 3; pass++) {
           let added = false
-          for (const [name, fn] of functions) {
-            if (assertingHelpers.has(name) || !fn.body) continue
+          for (const fn of functions) {
+            if (assertingHelpers.has(fn) || !fn.body) continue
             if (containsAssertion(fn.body, { bindings, testContextNames: paramNames(fn) })) {
-              assertingHelpers.add(name)
+              assertingHelpers.add(fn)
               added = true
             }
           }
@@ -224,8 +356,17 @@ export const noAssertionlessTest = defineRule({
           }
           if (SMOKE_TEST_TITLE.test(test.title)) continue
           if (test.property && returnsPredicate(test.callback.body)) continue
+          if (
+            test.effect && test.property && returnedExpressions(test.callback).some((value) => {
+              const helper = helperBody(value)
+              return helper !== null && returnsPredicate(helper, false)
+            })
+          ) continue
           const ctx: AssertionContext = { bindings, testContextNames: paramNames(test.callback) }
-          if (containsAssertion(test.callback.body, ctx) || usesDoneAsAssertion(test.callback)) {
+          if (
+            containsAssertion(test.callback.body, ctx, test.effect ? "test" : "plain") ||
+            usesDoneAsAssertion(test.callback)
+          ) {
             continue
           }
           context.report({
