@@ -24,6 +24,25 @@ const require = createRequire(import.meta.url)
 
 const compilerPath = require.resolve("typescript-js")
 
+// The fixture mounts the pinned compiler. Check the exports we consume before calling into the loaded module.
+type Compiler = Pick<typeof TS, "createProgram" | "getPreEmitDiagnostics" | "flattenDiagnosticMessageText"> & {
+  readonly ScriptTarget: Pick<typeof TS.ScriptTarget, "ES2022">
+  readonly ModuleKind: Pick<typeof TS.ModuleKind, "CommonJS">
+  readonly ModuleResolutionKind: Pick<typeof TS.ModuleResolutionKind, "Node10">
+  readonly DiagnosticCategory: Pick<typeof TS.DiagnosticCategory, "Error">
+}
+
+function isCompiler(value: unknown): value is Compiler {
+  return Predicate.isObject(value) &&
+    Predicate.isFunction(value["createProgram"]) &&
+    Predicate.isFunction(value["getPreEmitDiagnostics"]) &&
+    Predicate.isFunction(value["flattenDiagnosticMessageText"]) &&
+    Predicate.isObject(value["ScriptTarget"]) && Predicate.isNumber(value["ScriptTarget"]["ES2022"]) &&
+    Predicate.isObject(value["ModuleKind"]) && Predicate.isNumber(value["ModuleKind"]["CommonJS"]) &&
+    Predicate.isObject(value["ModuleResolutionKind"]) && Predicate.isNumber(value["ModuleResolutionKind"]["Node10"]) &&
+    Predicate.isObject(value["DiagnosticCategory"]) && Predicate.isNumber(value["DiagnosticCategory"]["Error"])
+}
+
 export const initialSources = {
   "/src/index.ts":
     "import { summarize } from \"./format\";\n\nconst tasks = [\"Edit TypeScript\", \"Compile in memory\", \"Run with Node\"];\nconsole.log(summarize(tasks));\nconsole.log(\"Everything above ran from the mounted VFS.\");\n",
@@ -251,7 +270,8 @@ export const makeWorkspace = Effect.gen(function*() {
         withMount(command.role === "viewer" ? 3000 : 2000, (root) =>
           Effect.try({
             try: () => {
-              const ts: typeof TS = require(`${root}/compiler/typescript.cjs`)
+              const ts: unknown = require(`${root}/compiler/typescript.cjs`)
+              assert.ok(isCompiler(ts), "Mounted TypeScript compiler is missing required exports")
 
               const program = ts.createProgram(Object.keys(initialSources).map((source) => `${root}${source}`), {
                 target: ts.ScriptTarget.ES2022,
