@@ -96,15 +96,23 @@ const program = Effect.gen(function*() {
   const caller = yield* restored.caller()
   const metadata = yield* caller.stat("/node_modules/vite/package.json")
 
-  const runtime = yield* Effect.sync(() => ({
-    afterRestorationRssBytes: process.memoryUsage().rss,
-    peakRssBytes: process.versions["bun"] === undefined ? process.resourceUsage().maxRSS * 1024 : null,
-    peakSource: process.versions["bun"] === undefined
-      ? "Node process.resourceUsage().maxRSS (KiB) multiplied by 1024"
-      : "Unavailable: run with Node for the verified peak RSS metric",
-    name: process.versions["bun"] === undefined ? `Node ${process.version}` : `Bun ${process.versions["bun"]}`,
-    platform: `${process.platform}-${process.arch}`
-  }))
+  const afterRestorationRssBytes = yield* Effect.sync(() => process.memoryUsage().rss)
+
+  const runtime = yield* Effect.sync(() => {
+    if (Object.hasOwn(process.versions, "bun")) {
+      return {
+        name: `Bun ${process.versions["bun"]}`,
+        peakRssBytes: null,
+        peakSource: "Unavailable: run with Node for the verified peak RSS metric"
+      }
+    }
+
+    return {
+      name: `Node ${process.version}`,
+      peakRssBytes: process.resourceUsage().maxRSS * 1024,
+      peakSource: "Node process.resourceUsage().maxRSS (KiB) multiplied by 1024"
+    }
+  })
 
   const report = {
     packages,
@@ -119,14 +127,14 @@ const program = Effect.gen(function*() {
     timings,
     memory: {
       beforePreparationRssBytes,
-      afterRestorationRssBytes: runtime.afterRestorationRssBytes,
+      afterRestorationRssBytes,
       peakRssBytes: runtime.peakRssBytes,
       peakSource: runtime.peakSource,
       peakScope: "Process lifetime through restoration, including imports, host fixture preparation and all phases",
       collection: "No forced garbage collection; fixture input and pipeline values coexist as runtime liveness permits"
     },
     runtime: runtime.name,
-    platform: runtime.platform
+    platform: `${process.platform}-${process.arch}`
   }
 
   yield* Console.log(yield* Schema.encodeEffect(Json)(report))
