@@ -10,7 +10,7 @@
   "typescript/no-unsafe-call": "audit",
   "typescript/no-unsafe-member-access": "audit",
   "typescript/no-unsafe-return": "audit",
-  "typescript/switch-exhaustiveness-check": "audit",
+  "typescript/switch-exhaustiveness-check": "all",
   "typescript/use-unknown-in-catch-callback-variable": "all",
   "typescript/only-throw-error": "all",
   "typescript/prefer-promise-reject-errors": "all",
