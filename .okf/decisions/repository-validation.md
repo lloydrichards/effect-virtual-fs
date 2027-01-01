@@ -43,7 +43,7 @@ sources:
     title: Custom rule provenance and local contract
   - resource: ../../packages/effect-preview/upstream/manifest.json
     title: Imported engine provenance
-generated: { by: codex/okf, at: "2027-01-01T13:43:06+01:00" }
+generated: { by: codex/okf, at: "2027-01-01T16:06:44+01:00" }
 ---
 
 # Repository validation policy
@@ -106,8 +106,8 @@ messages and other serialized contracts that omit the original failure.
 Use `bun run lint:audit` to measure candidates across the included files. The coverage registry records full checks,
 area promotions and audit-only rules. Wrapped plugins also check changed lines outside promoted areas. Lint rejects explicit `any`, non-null assertions, the broad `Function` type and ambient `require` imports
 throughout the lint scope. Check switches over finite unions exhaustively. Throw and reject with errors and treat promise
-rejection inputs as unknown. The coverage registry lists the areas that also reject unsafe assignments, calls, arguments,
-member access and returns. The Node test area, preview tooling and repository tooling still have untyped inputs.
+rejection inputs as unknown. Lint rejects unsafe assignments, calls, arguments, member access and returns in every
+linted file, including Node tests, preview scripts and repository tools. Validate untyped inputs before using them.
 
 Check an observable outcome in tests. Effect tests may return a local `Effect.fnUntraced` helper that performs the assertions.
 Wait for a readiness signal instead of sleeping for a fixed interval. Keep timeout durations and missing retry filters advisory.
