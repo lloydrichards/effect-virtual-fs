@@ -43,8 +43,8 @@ export const makeCoordinator = Effect.fnUntraced(function*(runTimeout: number = 
         const native = new Worker(new URL("./worker.ts", import.meta.url), { stdout: true, stderr: true })
         terminate = Effect.asVoid(Effect.promise(() => native.terminate()))
         // Program console is captured inside the worker; drain direct native writes separately from RPC messages.
-        native.stdout?.on("data", () => {})
-        native.stderr?.on("data", () => {})
+        native.stdout.resume()
+        native.stderr.resume()
 
         return native
       }))
