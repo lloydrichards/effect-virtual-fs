@@ -107,14 +107,18 @@ const readWord: Read<number> = (bytes, at, _limits, path) =>
     () => [new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(at), at + 4] as const
   )
 
-const writeWord: Write<number> = (value, _limits, at, path, budget) =>
-  Number.isInteger(value) && value >= 0 && value <= 0xffff_ffff
-    ? budget < 4
-      ? Result.fail(
-        new XdrEncodeError({ reason: "output-limit", offset: at, path, detail: "XDR output exceeds its limit" })
-      )
-      : Result.succeed(u32(value))
-    : Result.fail(new XdrEncodeError({ reason: "range", offset: at, path, detail: "uint32 out of range" }))
+const outputLimit = (offset: number, path: Path) =>
+  new XdrEncodeError({ reason: "output-limit", offset, path, detail: "XDR output exceeds its limit" })
+
+const writeWord: Write<number> = (value, _limits, at, path, budget) => {
+  if (!Number.isInteger(value) || value < 0 || value > 0xffff_ffff) {
+    return Result.fail(new XdrEncodeError({ reason: "range", offset: at, path, detail: "uint32 out of range" }))
+  }
+
+  if (budget < 4) return Result.fail(outputLimit(at, path))
+
+  return Result.succeed(u32(value))
+}
 
 const readMany = <A>(
   item: XdrCodec<A>,
@@ -197,9 +201,7 @@ export const XdrCodec = {
         }
 
         if (budget < 8) {
-          return Result.fail(
-            new XdrEncodeError({ reason: "output-limit", offset: at, path, detail: "XDR output exceeds its limit" })
-          )
+          return Result.fail(outputLimit(at, path))
         }
 
         const bytes = new Uint8Array(8)
@@ -243,9 +245,7 @@ export const XdrCodec = {
         }
 
         if (length + padding(length) > budget) {
-          return Result.fail(
-            new XdrEncodeError({ reason: "output-limit", offset: at, path, detail: "XDR output exceeds its limit" })
-          )
+          return Result.fail(outputLimit(at, path))
         }
 
         const bytes = new Uint8Array(length + padding(length))
@@ -313,9 +313,7 @@ export const XdrCodec = {
         }
 
         if (4 + value.length + padding(value.length) > budget) {
-          return Result.fail(
-            new XdrEncodeError({ reason: "output-limit", offset: at, path, detail: "XDR output exceeds its limit" })
-          )
+          return Result.fail(outputLimit(at, path))
         }
 
         const bytes = new Uint8Array(4 + value.length + padding(value.length))
@@ -351,9 +349,7 @@ export const XdrCodec = {
         }
 
         if (value.length + 4 > budget) {
-          return Result.fail(
-            new XdrEncodeError({ reason: "output-limit", offset: at, path, detail: "XDR output exceeds its limit" })
-          )
+          return Result.fail(outputLimit(at, path))
         }
 
         return XdrCodec.opaque(ByteSize.min(maxBytes ?? limits.maxStringBytes, limits.maxStringBytes))[CodecImpl].write(
@@ -368,13 +364,17 @@ export const XdrCodec = {
   array: <A>(item: XdrCodec<A>, maximum?: number): XdrCodec<ReadonlyArray<A>> =>
     codec(
       (bytes, at, limits, path) =>
-        Result.flatMap(readWord(bytes, at, limits, path), ([count, start]) =>
-          !valid(maximum ?? limits.maxArrayElements)
-            ? Result.fail(
+        Result.flatMap(readWord(bytes, at, limits, path), ([count, start]) => {
+          const limit = maximum ?? limits.maxArrayElements
+
+          if (!valid(limit)) {
+            return Result.fail(
               new XdrDecodeError({ reason: "invalid-limit", offset: at, path, detail: "Invalid array limit" })
             )
-            : count > (maximum ?? limits.maxArrayElements) || count > limits.maxArrayElements
-            ? Result.fail(
+          }
+
+          if (count > limit || count > limits.maxArrayElements) {
+            return Result.fail(
               new XdrDecodeError({
                 reason: "length-limit",
                 offset: at,
@@ -382,12 +382,18 @@ export const XdrCodec = {
                 detail: "XDR array exceeds its element limit"
               })
             )
-            : readMany(item, count, bytes, start, limits, path)),
-      (values, limits, at, path, budget) =>
-        !Array.isArray(values) || !valid(maximum ?? limits.maxArrayElements) ||
-          values.length > (maximum ?? limits.maxArrayElements) || values.length > limits.maxArrayElements ||
-          values.length > 0xffff_ffff
-          ? Result.fail(
+          }
+
+          return readMany(item, count, bytes, start, limits, path)
+        }),
+      (values, limits, at, path, budget) => {
+        const limit = maximum ?? limits.maxArrayElements
+
+        if (
+          !Array.isArray(values) || !valid(limit) || values.length > limit ||
+          values.length > limits.maxArrayElements || values.length > 0xffff_ffff
+        ) {
+          return Result.fail(
             new XdrEncodeError({
               reason: "length-limit",
               offset: at,
@@ -395,14 +401,15 @@ export const XdrCodec = {
               detail: "XDR array exceeds its element limit"
             })
           )
-          : budget < 4 ?
-          Result.fail(
-            new XdrEncodeError({ reason: "output-limit", offset: at, path, detail: "XDR output exceeds its limit" })
-          )
-          : Result.map(
-            writeMany(item, values, limits, at + 4, path, budget - 4),
-            ([parts]) => join([u32(values.length), ...parts])
-          )
+        }
+
+        if (budget < 4) return Result.fail(outputLimit(at, path))
+
+        return Result.map(
+          writeMany(item, values, limits, at + 4, path, budget - 4),
+          ([parts]) => join([u32(values.length), ...parts])
+        )
+      }
     ),
   fixedArray: <A>(item: XdrCodec<A>, count: number): XdrCodec<ReadonlyArray<A>> =>
     codec(
@@ -530,16 +537,8 @@ export const XdrCodec = {
         const tag = Number(value.tag)
         const selected: XdrCodec<unknown> | undefined = cases[tag]
 
-        return Object.hasOwn(cases, tag) && selected !== undefined
-          ? budget < 4 ?
-            Result.fail(
-              new XdrEncodeError({ reason: "output-limit", offset: at, path, detail: "XDR output exceeds its limit" })
-            ) :
-            Result.map(
-              selected[CodecImpl].write(value.value, limits, at + 4, [...path, tag], budget - 4),
-              (body) => join([u32(tag), body])
-            )
-          : Result.fail(
+        if (!Object.hasOwn(cases, tag) || selected === undefined) {
+          return Result.fail(
             new XdrEncodeError({
               reason: "discriminant",
               offset: at,
@@ -547,6 +546,14 @@ export const XdrCodec = {
               detail: `Invalid XDR discriminant: ${String(value.tag)}`
             })
           )
+        }
+
+        if (budget < 4) return Result.fail(outputLimit(at, path))
+
+        return Result.map(
+          selected[CodecImpl].write(value.value, limits, at + 4, [...path, tag], budget - 4),
+          (body) => join([u32(tag), body])
+        )
       }
     )
 } as const
@@ -580,7 +587,7 @@ const encodeValue = <A>(value: A, description: XdrCodec<A>, limits: DecodeLimits
       bytes.length <= maxBytes - at
         ? Result.succeed(bytes) :
         Result.fail(
-          new XdrEncodeError({ reason: "output-limit", offset: at, path: [], detail: "XDR output exceeds its limit" })
+          outputLimit(at, [])
         )
   )
 
@@ -626,6 +633,9 @@ const encode = <A>(value: A, description: XdrCodec<A>, limits: DecodeLimits, max
     )
   )
 
+const sealedReader = (offset: number) =>
+  Effect.fail(new XdrDecodeError({ reason: "sealed", offset, path: [], detail: "XDR reader is sealed" }))
+
 const openReader = (source: Uint8Array, limits: DecodeLimits): Effect.Effect<DecoderSession, XdrDecodeError> =>
   Effect.flatMap(
     lift(() => validateLimits(limits)),
@@ -636,42 +646,37 @@ const openReader = (source: Uint8Array, limits: DecodeLimits): Effect.Effect<Dec
         const read = <A>(description: XdrCodec<A>) =>
           SynchronizedRef.modifyEffect(state, (current) =>
             current.sealed
-              ? Effect.fail(
-                new XdrDecodeError({ reason: "sealed", offset: current.at, path: [], detail: "XDR reader is sealed" })
-              )
+              ? sealedReader(current.at)
               : lift(() => description[CodecImpl].read(bytes, current.at, limits, [])).pipe(
                 Effect.map(([value, at]) => [value, { at, sealed: false }] as const)
               ))
 
         const position = SynchronizedRef.modifyEffect(state, (current) =>
           current.sealed
-            ? Effect.fail(
-              new XdrDecodeError({ reason: "sealed", offset: current.at, path: [], detail: "XDR reader is sealed" })
-            )
+            ? sealedReader(current.at)
             : Effect.succeed([current.at, current] as const))
 
         const remaining = SynchronizedRef.modifyEffect(state, (current) =>
           current.sealed
-            ? Effect.fail(
-              new XdrDecodeError({ reason: "sealed", offset: current.at, path: [], detail: "XDR reader is sealed" })
-            )
+            ? sealedReader(current.at)
             : Effect.succeed([bytes.length - current.at, current] as const))
 
-        const finish = SynchronizedRef.modifyEffect(state, (current) =>
-          current.sealed ?
-            Effect.fail(
-              new XdrDecodeError({ reason: "sealed", offset: current.at, path: [], detail: "XDR reader is sealed" })
-            ) :
-            current.at !== bytes.length
-            ? Effect.fail(
+        const finish = SynchronizedRef.modifyEffect(state, (current) => {
+          if (current.sealed) return sealedReader(current.at)
+
+          if (current.at !== bytes.length) {
+            return Effect.fail(
               new XdrDecodeError({
                 reason: "trailing-bytes",
                 offset: current.at,
                 path: [],
                 detail: "Trailing bytes after XDR message"
               })
-            ) :
-            Effect.succeed([void 0, { ...current, sealed: true }] as const))
+            )
+          }
+
+          return Effect.succeed([void 0, { ...current, sealed: true }] as const)
+        })
 
         return { read, position, remaining, finish }
       })
@@ -703,25 +708,19 @@ const openWriter = (limits: DecodeLimits, maxBytes: number): Effect.Effect<Encod
                 ))
 
           const appendEncoded = (bytes: Uint8Array) =>
-            SynchronizedRef.modifyEffect(state, (current) =>
-              current.sealed ?
-                sealed(current.length)
-                : bytes.length > maxBytes - current.length ?
-                Effect.fail(
-                  new XdrEncodeError({
-                    reason: "output-limit",
-                    offset: current.length,
-                    path: [],
-                    detail: "XDR output exceeds its limit"
-                  })
-                )
-                : Effect.succeed(
-                  [void 0, {
-                    parts: [...current.parts, bytes.slice()],
-                    length: current.length + bytes.length,
-                    sealed: false
-                  }] as const
-                ))
+            SynchronizedRef.modifyEffect(state, (current) => {
+              if (current.sealed) return sealed(current.length)
+
+              if (bytes.length > maxBytes - current.length) return Effect.fail(outputLimit(current.length, []))
+
+              return Effect.succeed(
+                [void 0, {
+                  parts: [...current.parts, bytes.slice()],
+                  length: current.length + bytes.length,
+                  sealed: false
+                }] as const
+              )
+            })
 
           const length = SynchronizedRef.modifyEffect(
             state,
