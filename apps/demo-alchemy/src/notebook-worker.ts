@@ -1,4 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import type { VirtualFileSystem as Vfs } from "@effect-vfs/core"
 import * as BrowserCrypto from "@effect/platform-browser/BrowserCrypto"
 import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
@@ -6,6 +7,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
 import * as Match from "effect/Match"
+import * as PlatformError from "effect/PlatformError"
 import * as Redacted from "effect/Redacted"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
@@ -36,6 +38,10 @@ const json = Effect.fnUntraced(function*(body: Reply, status: number = 200) {
     headers: { "content-type": "application/json" }
   })
 })
+
+const operationFailed = (error: PlatformError.PlatformError | Vfs.VfsError) =>
+  Effect.logError("Notebook operation failed", PlatformError.isPlatformError(error) ? error.reason._tag : error.code)
+    .pipe(Effect.andThen(json(Reply.cases.Error.make({ error: "operation failed" }), 500)))
 
 export const notebookFetch = Effect.fnUntraced(function*(token: Redacted.Redacted) {
   const request = yield* HttpServerRequest.HttpServerRequest
@@ -88,7 +94,7 @@ export const notebookFetch = Effect.fnUntraced(function*(token: Redacted.Redacte
     ),
     Match.orElse(() => json(Reply.cases.Error.make({ error: "not found" }), 404))
   )
-}, Effect.catch(() => json(Reply.cases.Error.make({ error: "operation failed" }), 500)))
+}, Effect.catch(operationFailed))
 
 export default Cloudflare.Worker(
   "NotebookWorker",

@@ -1,6 +1,7 @@
 import { VirtualFileSystem as Vfs } from "@effect-vfs/core"
 import * as R2LiveImageStore from "@effect-vfs/persistence/R2LiveImageStore"
 import * as ByteSize from "effect/ByteSize"
+import * as Cause from "effect/Cause"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -173,12 +174,17 @@ const make = Effect.gen(function*() {
 
     if (Exit.isSuccess(created)) return Result.succeed(created.value)
 
-    const cleanup = yield* Effect.exit(client.remove(keyFor(id)))
+    const removal = yield* Effect.exit(client.remove(keyFor(id)))
+    const cleanup = Exit.isSuccess(removal) ? "removed" as const : "retry-delete" as const
 
-    return Result.fail({
-      id,
-      cleanup: Exit.isSuccess(cleanup) ? "removed" as const : "retry-delete" as const
+    const code = Result.match(Cause.findError(created.cause), {
+      onSuccess: (error) => error.code,
+      onFailure: () => "Unknown"
     })
+
+    yield* Effect.logError("Notebook creation failed", code, cleanup)
+
+    return Result.fail({ id, cleanup })
   }).pipe(Effect.withSpan("Notebook.createWithCleanup"))
 
   const remove = Effect.fn("Notebook.remove")(function*(id: string) {
