@@ -286,30 +286,35 @@ const combine = (before: Resolved, ours: Resolved, theirs: Resolved): Combined =
   const metadata: Mutable<StoredMetadata> = { ...before.metadata }
 
   for (const field of METADATA_FIELDS) {
-    const inO = ours.metadata[field] !== before.metadata[field]
-    const inT = theirs.metadata[field] !== before.metadata[field]
+    const oursChanged = ours.metadata[field] !== before.metadata[field]
+    const theirsChanged = theirs.metadata[field] !== before.metadata[field]
 
-    if (inO && inT && ours.metadata[field] !== theirs.metadata[field]) clashes.push(field)
-    metadata[field] = inO ? ours.metadata[field] : inT ? theirs.metadata[field] : before.metadata[field]
+    if (oursChanged && theirsChanged && ours.metadata[field] !== theirs.metadata[field]) clashes.push(field)
+
+    if (oursChanged) metadata[field] = ours.metadata[field]
+    else if (theirsChanged) metadata[field] = theirs.metadata[field]
   }
 
   for (const field of TIME_FIELDS) {
-    const inO = ours.metadata[field] !== before.metadata[field]
-    const inT = theirs.metadata[field] !== before.metadata[field]
-    metadata[field] = inO && inT
-      ? maxTime(ours.metadata[field], theirs.metadata[field])
-      : inO
-      ? ours.metadata[field]
-      : inT
-      ? theirs.metadata[field]
-      : before.metadata[field]
+    const oursChanged = ours.metadata[field] !== before.metadata[field]
+    const theirsChanged = theirs.metadata[field] !== before.metadata[field]
+
+    if (oursChanged && theirsChanged) metadata[field] = maxTime(ours.metadata[field], theirs.metadata[field])
+    else if (oursChanged) metadata[field] = ours.metadata[field]
+    else if (theirsChanged) metadata[field] = theirs.metadata[field]
   }
 
-  const inO = !sameBytes(ours.payload, before.payload)
-  const inT = !sameBytes(theirs.payload, before.payload)
+  const oursEdited = !sameBytes(ours.payload, before.payload)
+  const theirsEdited = !sameBytes(theirs.payload, before.payload)
 
-  if (inO && inT && !sameBytes(ours.payload, theirs.payload)) clashes.push(Delta.payloadDifference(before.kind))
-  const payload = inO ? ours.payload : inT ? theirs.payload : before.payload
+  if (oursEdited && theirsEdited && !sameBytes(ours.payload, theirs.payload)) {
+    clashes.push(Delta.payloadDifference(before.kind))
+  }
+
+  let payload = before.payload
+
+  if (oursEdited) payload = ours.payload
+  else if (theirsEdited) payload = theirs.payload
 
   return { node: { kind: before.kind, metadata, payload }, clashes }
 }
@@ -453,16 +458,9 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
         if (sameBytes(payloadOf(before), cls.node.payload)) inheriting.add(before.ino)
       }
 
-      owners.set(
-        cls.ino,
-        inheriting.size === 1
-          ? [...inheriting][0]
-          : keptOf.size === 1
-          ? [...keptOf][0]
-          : keptOf.size === 0
-          ? undefined
-          : CONTESTED
-      )
+      if (inheriting.size === 1) owners.set(cls.ino, inheriting.values().next().value)
+      else if (keptOf.size <= 1) owners.set(cls.ino, keptOf.values().next().value)
+      else owners.set(cls.ino, CONTESTED)
       kepts.set(cls.ino, keptOf)
     }
 
@@ -610,6 +608,13 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
   // Which classes the inode decisions claimed; the rest are fresh nodes a side wrote.
   const claimed = { ours: new Set<Ino>(), theirs: new Set<Ino>() }
 
+  const claimKept = (side: Side, state: View) => {
+    if (!View.$is("Kept")(state)) return undefined
+    claimed[side].add(state.class.ino)
+
+    return state.class
+  }
+
   const inodeRecords = (names: ReadonlyArray<string>, reason: MergeConflictReason): ReadonlyArray<ConflictRecord> =>
     names.map((pathKey) => ({ pathKey, reason }))
 
@@ -618,14 +623,14 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
 
   for (const original of base.touched.values()) {
     const { ino, names, node: before } = original
-    const vO = view(ours, original)
-    const vT = view(theirs, original)
+    const oursView = view(ours, original)
+    const theirsView = view(theirs, original)
+    const oursClass = claimKept("ours", oursView)
+    const theirsClass = claimKept("theirs", theirsView)
+    const oursUntouched = View.$is("Untouched")(oursView)
+    const theirsUntouched = View.$is("Untouched")(theirsView)
 
-    if (View.$is("Kept")(vO)) claimed.ours.add(vO.class.ino)
-
-    if (View.$is("Kept")(vT)) claimed.theirs.add(vT.class.ino)
-
-    if (View.$is("Untouched")(vO) && View.$is("Untouched")(vT)) continue
+    if (oursUntouched && theirsUntouched) continue
     const component = componentFor(ino)
     const lineage = `m:${ino}`
 
@@ -655,8 +660,8 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
       for (const name of names) if (!finalNames.includes(name)) vacated.add(name)
     }
 
-    if (View.$is("Ambiguous")(vO) || View.$is("Ambiguous")(vT)) {
-      const unopposed = View.$is("Untouched")(vO) || View.$is("Untouched")(vT) || identicalClasses(names)
+    if (View.$is("Ambiguous")(oursView) || View.$is("Ambiguous")(theirsView)) {
+      const unopposed = oursUntouched || theirsUntouched || identicalClasses(names)
 
       if (!unopposed) {
         open(component, inodeRecords(Arr.sort(component, Order.String), "HardLinkGroupDiverged"))
@@ -668,26 +673,20 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
       continue
     }
 
-    const sideOf = (v: View) => View.$is("Kept")(v) ? v.class : undefined
-    const cO = sideOf(vO)
-    const cT = sideOf(vT)
-
-    if (cO === undefined || cT === undefined) {
-      const kept = cO ?? cT
+    if (oursClass === undefined || theirsClass === undefined) {
+      const kept = oursClass ?? theirsClass
 
       if (kept === undefined) {
         settle([], before)
         continue
       }
 
-      const removing: Side = cO === undefined ? "ours" : "theirs"
-      const removedView = removing === "ours" ? vO : vT
-
-      if (View.$is("Untouched")(removedView)) {
+      if (oursUntouched || theirsUntouched) {
         settle(kept.names, kept.node)
         continue
       }
 
+      const removing: Side = oursClass === undefined ? "ours" : "theirs"
       const added = kept.names.filter((name) => !names.includes(name))
       const nodeChanged = !sameNode(before, kept.node)
 
@@ -706,7 +705,7 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
       continue
     }
 
-    const mergedNames = mergeNames(names, cO.names, cT.names)
+    const mergedNames = mergeNames(names, oursClass.names, theirsClass.names)
 
     if (Result.isFailure(mergedNames)) {
       open(component, inodeRecords(Arr.sort(component, Order.String), mergedNames.failure))
@@ -715,7 +714,7 @@ const classify = (base: Base, ours: Input, theirs: Input): Classified => {
 
     const finalNames = mergedNames.success
 
-    const { clashes, node } = combine(before, cO.node, cT.node)
+    const { clashes, node } = combine(before, oursClass.node, theirsClass.node)
 
     if (clashes.length > 0) {
       open(component, inodeRecords(finalNames, "BothChanged"))
