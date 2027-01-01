@@ -40,6 +40,16 @@ export function App() {
   const diagnostics = state?.build?.diagnostics ?? []
   const stale = dirty || (state?.build && state.build.revision !== state.revision)
 
+  const panelStatus = () => {
+    if (busy === "view") return "Connecting…"
+
+    if (busy) return `${busy} in progress…`
+
+    if (current) return `${state.build.inputs} mounted inputs verified`
+
+    return dirty ? "Source changed · compile to verify" : "Ready"
+  }
+
   useEffect(() => {
     if (state?.build?.status === "failed") setPanel("Problems")
   }, [state?.build])
@@ -223,13 +233,7 @@ export function App() {
                   </button>
                 ))}
                 <span className="panel-state" role="status">
-                  {busy
-                    ? busy === "view" ? "Connecting…" : `${busy} in progress…`
-                    : current
-                    ? `${state?.build?.inputs} mounted inputs verified`
-                    : dirty
-                    ? "Source changed · compile to verify"
-                    : "Ready"}
+                  {panelStatus()}
                 </span>
               </div>
               <div className="panel-content">
