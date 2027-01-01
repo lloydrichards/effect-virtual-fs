@@ -1,9 +1,18 @@
+/// <reference types="bun" />
+/// <reference lib="esnext.temporal" />
+
 import { $ } from "bun"
 import { discoverWorkspaces, policies, root } from "./repository.mjs"
 
+/** @import { Fallow, Lock, Scan } from "./daily-review-inputs.mjs" */
+
 const stable = /^\d+\.\d+\.\d+$/
 
+/** @typedef {{name: string, current: string, owners?: string[]}} Dependency */
+
+/** @param {typeof Lock.Type} lock */
 export function directDependencies(lock) {
+  /** @type {Map<string, {name: string, current: string, owners: string[]}>} */
   const dependencies = new Map()
 
   for (const [directory, workspace] of Object.entries(lock.workspaces)) {
@@ -27,26 +36,37 @@ export function directDependencies(lock) {
 
       if (!stable.test(current) || pkg !== name) continue
 
-      if (!dependencies.has(resolved)) dependencies.set(resolved, { name, current, owners: [] })
-      dependencies.get(resolved).owners.push(directory || ".")
+      const dependency = dependencies.get(resolved)
+
+      if (dependency) dependency.owners.push(directory || ".")
+      else dependencies.set(resolved, { name, current, owners: [directory || "."] })
     }
   }
 
   return [...dependencies.values()].sort((a, b) => a.name.localeCompare(b.name))
 }
 
+/** @param {Dependency} dependency */
 async function latest({ name }) {
+  const { hasLatest } = await import("./daily-review-inputs.mjs")
+
   const url = "https://registry.npmjs.org/-/package/" + name.replace("/", "%2f") + "/dist-tags"
   const response = await Bun.fetch(url, { signal: AbortSignal.timeout(10000) })
 
   if (!response.ok) throw new Error(`npm HTTP ${response.status}`)
+
+  /** @type {unknown} */
   const tags = await response.json()
 
-  if (!stable.test(tags.latest)) throw new Error("No stable latest tag")
+  if (!hasLatest(tags) || !stable.test(tags.latest)) throw new Error("No stable latest tag")
 
   return tags.latest
 }
 
+/**
+ * @param {ReadonlyArray<Dependency>} dependencies
+ * @param {(dependency: Dependency) => Promise<string>} [lookup]
+ */
 export async function updatesFor(dependencies, lookup = latest) {
   const updates = []
   const unavailable = []
@@ -69,8 +89,13 @@ export async function updatesFor(dependencies, lookup = latest) {
   return { checked: dependencies.length - unavailable.length, unavailable, updates }
 }
 
+/**
+ * @param {typeof Fallow.Type.findings} findings
+ * @param {ReadonlyArray<{directory: string}>} libraries
+ */
 export function libraryFindings(findings, libraries) {
   // Fallow 4 emits a finding per exceeded threshold. Rotate each function only once.
+  /** @type {Map<string, NonNullable<typeof Scan.Type.findings>[number]>} */
   const functions = new Map()
 
   for (const { details: { path, name, line, col, cognitive, line_count } } of findings) {
@@ -83,20 +108,35 @@ export function libraryFindings(findings, libraries) {
 }
 
 async function scan() {
+  const { isLock, isFallow } = await import("./daily-review-inputs.mjs")
+
   const workspaces = await discoverWorkspaces()
   const libraries = workspaces.filter(({ policy }) => policy?.kind === "library")
+
+  /** @type {unknown} */
   const lock = Bun.JSONC.parse(await Bun.file(`${root}/bun.lock`).text())
+
+  if (!isLock(lock)) throw new Error("Invalid Bun workspace lock")
 
   const result = Bun.spawnSync([process.execPath, "run", "lint:complexity", "--format", "json", "--no-cache"], {
     cwd: root,
     stderr: "inherit"
   })
 
-  const findings = result.success ? libraryFindings(JSON.parse(result.stdout.toString()).findings, libraries) : null
+  let findings = null
+
+  if (result.success) {
+    /** @type {unknown} */
+    const report = JSON.parse(result.stdout.toString())
+
+    if (!isFallow(report)) throw new Error("Invalid Fallow complexity report")
+    findings = libraryFindings(report.findings, libraries)
+  }
 
   return { ...await updatesFor(directDependencies(lock)), findings }
 }
 
+/** @param {typeof Scan.Type.updates[number]} update */
 function priority({ name, current, latest }) {
   const [major, minor] = current.split(".")
   const size = latest.startsWith(`${major}.${minor}.`) ? 0 : latest.startsWith(`${major}.`) ? 1 : 2
@@ -104,11 +144,12 @@ function priority({ name, current, latest }) {
   return size + (name === "effect" ? 0 : name.startsWith("@effect/") ? 3 : 6)
 }
 
+/** @param {typeof Scan.Type} scan */
 export function select(
   { checked, updates, unavailable, findings },
   day = Temporal.Now.plainDateISO("Europe/Zurich").dayOfWeek - 1
 ) {
-  const ranked = updates.toSorted((a, b) => priority(a) - priority(b) || a.name.localeCompare(b.name))
+  const ranked = [...updates].sort((a, b) => priority(a) - priority(b) || a.name.localeCompare(b.name))
 
   const candidates = findings?.filter(({ lines }) => lines <= 100)
     .sort((a, b) => b.cognitive - a.cognitive || a.path.localeCompare(b.path) || a.line - b.line)
@@ -126,7 +167,12 @@ export function select(
   }
 }
 
-// Check the index before validation and again on the clean publishing runner.
+/**
+ * Check the index before validation and again on the clean publishing runner.
+ * @param {string} target
+ * @param {string} numstat
+ * @param {string} summary
+ */
 export function checkPatch(target, numstat, summary) {
   const owner = target.split("/").slice(0, 2).join("/")
 
@@ -165,7 +211,14 @@ if (import.meta.main) {
   if (mode === "scan") {
     console.log(JSON.stringify(await scan(), null, 2))
   } else if (mode === "select") {
-    const selection = select(await Bun.stdin.json())
+    const { isScan } = await import("./daily-review-inputs.mjs")
+
+    /** @type {unknown} */
+    const input = await Bun.stdin.json()
+
+    if (!isScan(input)) throw new Error("Invalid daily review scan")
+
+    const selection = select(input)
     const memory = await Bun.file(`${root}/.github/agent-memory/daily-vfs-review.md`).text()
 
     if (Bun.argv[3]) await Bun.write(Bun.argv[3], JSON.stringify(selection))
