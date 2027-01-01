@@ -1,15 +1,18 @@
+/// <reference types="node" />
+
 // This build tool reads a pinned upstream snapshot and writes only this package's generated files.
 /* eslint-disable effecttsgo/node-builtin-import */
 import { createHash } from "node:crypto"
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import { dirname, posix, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { parseManifest, parseSnapshot } from "./snapshot.mjs"
 
 const root = fileURLToPath(new URL("../", import.meta.url))
 
-const snapshot = JSON.parse(await readFile(new URL("../upstream/files.json", import.meta.url), "utf8"))
+const snapshot = parseSnapshot(await readFile(new URL("../upstream/files.json", import.meta.url), "utf8"))
 
-const manifest = JSON.parse(await readFile(new URL("../upstream/manifest.json", import.meta.url), "utf8"))
+const manifest = parseManifest(await readFile(new URL("../upstream/manifest.json", import.meta.url), "utf8"))
 
 const check = process.argv.includes("--check")
 
@@ -17,6 +20,7 @@ if (process.argv.some((arg, index) => index > 1 && arg !== "--check")) {
   throw new Error("Usage: bun scripts/sync.mjs [--check]")
 }
 
+/** @param {string} text */
 const hash = (text) => createHash("sha256").update(text).digest("hex")
 
 if (
@@ -45,6 +49,7 @@ const sources = new Map(
   ])
 )
 
+/** @param {string} path */
 const additions = (path) => {
   const source = sources.get(path)
 
@@ -53,6 +58,12 @@ const additions = (path) => {
   return source
 }
 
+/**
+ * @param {string} source
+ * @param {string | RegExp} anchor
+ * @param {string} replacement
+ * @param {string} adaptation
+ */
 const replaceRequired = (source, anchor, replacement, adaptation) => {
   const count = anchor instanceof RegExp ? [...source.matchAll(anchor)].length : source.split(anchor).length - 1
 
@@ -61,19 +72,31 @@ const replaceRequired = (source, anchor, replacement, adaptation) => {
   return source.replaceAll(anchor, replacement)
 }
 
+/** @type {Map<string, string>} */
 const generated = new Map()
 
 const banner = "// Generated from Effect PR #9960 by scripts/sync.mjs. Edit the snapshot or generator, then run sync.\n"
 
+/**
+ * @param {string} path
+ * @param {string} text
+ */
 const put = (path, text) => generated.set(path, banner + text)
 
 const compat = new Set(["BytePath", "Bytes", "DateTime", "Schema"])
 
+/** @param {string} name */
 const moduleFor = (name) => compat.has(name) ? `src/compat/${name}.ts` : undefined
 
+/**
+ * @param {string} source
+ * @param {string} destination
+ * @param {string} original
+ */
 const rewrite = (source, destination, original) => {
   // These import rewrites apply only to files that use the corresponding specifiers.
   // Only module specifiers are rewritten; unrelated string values retain upstream semantics.
+  /** @param {string} name */
   const specifier = (name) => {
     let path
 
@@ -100,25 +123,37 @@ const rewrite = (source, destination, original) => {
 
   source = source.replace(
     /\b(from\s+|import\s*\(\s*)(["'])([^"']+)\2/g,
+    /**
+     * @param {string} prefix
+     * @param {string} quote
+     * @param {string} name
+     */
     (_, prefix, quote, name) => `${prefix}${quote}${specifier(name)}${quote}`
   )
   // Split namespace imports from Effect's barrel so every preview value comes from one module copy.
-  source = source.replace(/import (type )?\{([^}]+)\} from "effect"/g, (_, type, names) => {
-    const rest = []
-    const imports = []
+  source = source.replace(
+    /import (type )?\{([^}]+)\} from "effect"/g,
+    /**
+     * @param {string | undefined} type
+     * @param {string} names
+     */
+    (_, type, names) => {
+      const rest = []
+      const imports = []
 
-    for (const name of names.split(",").map((name) => name.trim())) {
-      const match = /^(type )?(BytePath|Bytes|DateTime|Schema)$/.exec(name)
+      for (const name of names.split(",").map((name) => name.trim())) {
+        const match = /^(type )?(BytePath|Bytes|DateTime|Schema)$/.exec(name)
 
-      if (match) {
-        imports.push(`import ${type || match[1] || ""}* as ${match[2]} from "${specifier(`effect/${match[2]}`)}"`)
-      } else rest.push(name)
+        if (match) {
+          imports.push(`import ${type || match[1] || ""}* as ${match[2]} from "${specifier(`effect/${match[2]}`)}"`)
+        } else rest.push(name)
+      }
+
+      if (rest.length) imports.push(`import ${type || ""}{ ${rest.join(", ")} } from "effect"`)
+
+      return imports.join("\n")
     }
-
-    if (rest.length) imports.push(`import ${type || ""}{ ${rest.join(", ")} } from "effect"`)
-
-    return imports.join("\n")
-  })
+  )
 
   return source
 }
@@ -133,20 +168,19 @@ const handlesPath = "src/virtual-file-system/internal/handles.ts"
 
 // Restored files can already have a large contiguous payload. Keep their first
 // append on the dense path until upstream can restore directly into pages.
-generated.set(
-  handlesPath,
-  replaceRequired(
-    generated.get(handlesPath),
-    "            (file.data.length > 0 || length >= E.pagedFileThreshold)",
-    `            file.data.length < E.pagedFileThreshold &&
+const originalHandles = generated.get(handlesPath)
+
+if (originalHandles === undefined) throw new Error(`Required snapshot file is missing: ${handlesPath}`)
+
+const handles = replaceRequired(
+  originalHandles,
+  "            (file.data.length > 0 || length >= E.pagedFileThreshold)",
+  `            file.data.length < E.pagedFileThreshold &&
             (file.data.length > 0 || length >= E.pagedFileThreshold)`,
-    `${handlesPath} (keep large dense files contiguous on append)`
-  )
+  `${handlesPath} (keep large dense files contiguous on append)`
 )
 
 const handleAnchor = "const synchronous = new WeakMap<E.FileState, M.SyncFileHandle>()"
-
-const handles = generated.get(handlesPath)
 
 if (handles.split(handleAnchor).length !== 2) throw new Error("Expected one preview handle-release anchor")
 
@@ -211,6 +245,10 @@ import { declare, link, Uint8Array, decodeTo, BigInt, brand, Struct, Literals, T
 `
 
 // Generated consumers bind Schema to stock Effect and can define their own type and value named BytePath.
+/**
+ * @param {string} path
+ * @param {string} source
+ */
 const portBytePathCode = (path, source) => {
   source = replaceRequired(source, "`Schema.BytePath", "`bytePathSchema", `${path} (rename the runtime schema)`)
   source = replaceRequired(
@@ -303,10 +341,19 @@ describe("BytePath schema code generation", () => {
 // Bun and Node can load its .js imports, preserving the duplicate-copy/reload assertions.
 const testPath = "test/virtual-file-system/VirtualFileSystem.test.ts"
 
-let probes = generated.get(testPath)
+const originalProbes = generated.get(testPath)
 
-if (probes === undefined) throw new Error(`${testPath} (adapt the identity probes): expected a new snapshot file`)
+if (originalProbes === undefined) {
+  throw new Error(`${testPath} (adapt the identity probes): expected a new snapshot file`)
+}
 
+let probes = originalProbes
+
+/**
+ * @param {string} adaptation
+ * @param {string | RegExp} anchor
+ * @param {string} replacement
+ */
 const adaptProbe = (adaptation, anchor, replacement) => {
   probes = replaceRequired(probes, anchor, replacement, `${testPath} (${adaptation})`)
 }
@@ -410,12 +457,13 @@ generated.set(testPath, probes)
 const expected = new Set(generated.keys())
 
 for (const directory of ["src", "test", "typetest"]) {
-  let files = []
+  let files
 
   try {
     files = await readdir(resolve(root, directory), { recursive: true, withFileTypes: true })
   } catch (error) {
-    if (error.code !== "ENOENT") throw error
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") continue
+    throw error
   }
 
   for (const file of files) {
