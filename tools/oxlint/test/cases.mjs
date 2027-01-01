@@ -453,6 +453,30 @@ export const ruleCases = {
     ]
   },
 
+  "eslint/no-shadow": {
+    "valid": [
+      "const port = 0; function server(socket) { return socket + port }"
+    ],
+    "invalid": [
+      "const port = 0; function server(port) { return port }"
+    ]
+  },
+  "eslint/no-nested-ternary": {
+    "valid": [
+      "const status = ok ? success : failure"
+    ],
+    "invalid": [
+      "const status = ok ? success : missing ? absent : failure"
+    ]
+  },
+  "eslint/no-promise-executor-return": {
+    "valid": [
+      "new Promise(resolve => { start(resolve) })"
+    ],
+    "invalid": [
+      "new Promise(resolve => start(resolve))"
+    ]
+  },
   "typescript/ban-ts-comment": {
     valid: ["// @ts-expect-error -- consumers must reject this input\nwrong()"],
     invalid: ["// @ts-ignore\nwrong()", "// @ts-nocheck\nwrong()", "// @ts-expect-error\nwrong()"]
