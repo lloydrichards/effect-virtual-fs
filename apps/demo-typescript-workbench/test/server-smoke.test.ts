@@ -29,11 +29,15 @@ void test("serves the built workbench and compiles and runs its starter program 
 
   const child = spawn("node", [
     "--experimental-vfs",
+    "--import",
+    new URL("./observeWorker.ts", import.meta.url).href,
     fileURLToPath(new URL("../src/workbench/server.ts", import.meta.url)),
     "--production"
   ], { env, stdio: ["inherit", "inherit", "inherit", "ipc"] })
 
   const exited = once(child, "exit")
+  let workerExited = false
+  let forcedShutdown = false
 
   try {
     const ready = once(child, "message", { signal: AbortSignal.timeout(15_000) })
@@ -83,11 +87,20 @@ void test("serves the built workbench and compiles and runs its starter program 
       })).pipe(Effect.provide(protocol), Effect.timeout("60 seconds"))
     )
   } finally {
+    child.on("message", (message) => {
+      if (message === "worker-exit") workerExited = true
+    })
     child.kill("SIGTERM")
     await Promise.race([exited, setTimeout(3_000, undefined, { ref: false })])
 
-    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL")
+    if (child.exitCode === null && child.signalCode === null) {
+      forcedShutdown = true
+      child.kill("SIGKILL")
+    }
 
     await exited
   }
+
+  assert.ok(workerExited, "The server exited before its compiler worker")
+  assert.ok(!forcedShutdown, "The server did not shut down within three seconds of SIGTERM")
 })
