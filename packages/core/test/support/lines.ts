@@ -15,7 +15,11 @@ export const toLines = ({ nodes, ...header }: Document): Uint8Array =>
 
 /** The values of each line of an encoding, the header first. */
 export const readLines = (bytes: Uint8Array): Array<unknown> =>
-  decoder.decode(bytes).split("\n").slice(0, -1).map((line) => JSON.parse(line))
+  decoder.decode(bytes).split("\n").slice(0, -1).map((line) => {
+    const value: unknown = JSON.parse(line)
+
+    return value
+  })
 
 /** An encoding as one document, as JSON text: the header's fields and a `nodes` array. */
 export const documentText = (bytes: Uint8Array): string => {
