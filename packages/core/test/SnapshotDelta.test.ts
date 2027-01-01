@@ -21,8 +21,56 @@ const snapshotLimits = {
 
 const snapshotFromDocument = (document: Document) => Vfs.decodeSnapshot(toLines(document), snapshotLimits)
 
+const nodeFields = {
+  ino: Schema.mutableKey(Schema.Finite),
+  metadata: Schema.Struct({
+    uid: Schema.mutableKey(Schema.Finite),
+    gid: Schema.mutableKey(Schema.Finite),
+    mode: Schema.mutableKey(Schema.Finite),
+    atimeNs: Schema.mutableKey(Schema.String),
+    mtimeNs: Schema.mutableKey(Schema.String),
+    ctimeNs: Schema.mutableKey(Schema.String),
+    birthtimeNs: Schema.mutableKey(Schema.String)
+  })
+}
+
+const links = Schema.mutable(Schema.Array(Schema.Struct({
+  parent: Schema.mutableKey(Schema.Finite),
+  name: Schema.mutableKey(Schema.String)
+})))
+
+const SnapshotNode = Schema.TaggedUnion({
+  directory: { ...nodeFields, parent: Schema.mutableKey(Schema.Finite), name: Schema.String },
+  file: {
+    ...nodeFields,
+    links,
+    content: Schema.TaggedStruct("Inline", { bytes: Schema.mutableKey(Schema.String) })
+  },
+  symlink: { ...nodeFields, links, target: Schema.mutableKey(Schema.String) }
+})
+
+const SnapshotDocument = Schema.Struct({
+  format: Schema.String,
+  version: Schema.Finite,
+  nodes: Schema.mutable(Schema.NonEmptyArray(SnapshotNode))
+})
+
 const snapshotDocument = (snapshot: Vfs.Snapshot) =>
-  Vfs.encodeSnapshot(snapshot).pipe(Effect.map((bytes) => JSON.parse(documentText(bytes))))
+  Vfs.encodeSnapshot(snapshot).pipe(
+    Effect.map(documentText),
+    Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(SnapshotDocument), { onExcessProperty: "error" }))
+  )
+
+const renumberNodes = (document: typeof SnapshotDocument.Type, renumber: (ino: number) => number) => {
+  for (const node of document.nodes) {
+    node.ino = renumber(node.ino)
+
+    if (SnapshotNode.guards.directory(node)) node.parent = renumber(node.parent)
+    else for (const link of node.links) link.parent = renumber(link.parent)
+  }
+
+  document.nodes.sort((a, b) => a.ino - b.ino)
+}
 
 const deltaLimitsWith = (
   field: "maxIdentityBytes" | "maxDecodedDeltaBytes" | "maxOutputBytes",
@@ -44,9 +92,40 @@ const identityOf = Effect.fnUntraced(function*(snapshot: Vfs.Snapshot) {
   return (yield* Schema.decodeEffect(DeltaIdentity)(new TextDecoder().decode(encoded))).base
 })
 
+const StoredChange = Schema.Struct({
+  _tag: Schema.String,
+  path: Schema.String,
+  kind: Schema.optionalKey(Schema.String),
+  beforeKind: Schema.optionalKey(Schema.String),
+  afterKind: Schema.optionalKey(Schema.String),
+  differences: Schema.optionalKey(Schema.Array(Schema.String)),
+  node: Schema.optionalKey(Schema.Struct({
+    _tag: Schema.String,
+    metadata: Schema.optionalKey(Schema.ObjectKeyword),
+    content: Schema.optionalKey(Schema.Struct({ _tag: Schema.String, bytes: Schema.String })),
+    target: Schema.optionalKey(Schema.String),
+    to: Schema.optionalKey(Schema.String)
+  }))
+})
+
+const StoredDocument = Schema.Struct({
+  base: Schema.String,
+  target: Schema.String,
+  version: Schema.Finite,
+  changes: Schema.Array(StoredChange)
+})
+
+// Keep the original fields, including unexpected ones, for exact wire assertions and forged inputs.
+const readDelta = (input: Uint8Array) => {
+  const document: unknown = JSON.parse(new TextDecoder().decode(input))
+  assert(Schema.is(StoredDocument)(document))
+
+  return document
+}
+
 const deltaDocument = (delta: Vfs.SnapshotDelta) =>
   Schema.encodeEffect(Vfs.SnapshotDeltaFromBytes())(delta).pipe(
-    Effect.map((bytes) => ({ bytes: bytes.length, document: JSON.parse(new TextDecoder().decode(bytes)) }))
+    Effect.map((bytes) => ({ bytes: bytes.length, document: readDelta(bytes) }))
   )
 
 // A tree of `directories` directories holding `files` files each, all with fixed metadata.
@@ -70,15 +149,6 @@ const edit = Effect.fnUntraced(function*(volume: Vfs.Volume, path: string) {
 
   return { base, target: yield* volume.snapshot }
 })
-
-const FileNode = Schema.TaggedStruct("file", {
-  content: Schema.TaggedStruct("Inline", { bytes: Schema.String })
-})
-
-interface MutableLink {
-  parent: number
-  name: string
-}
 
 it.layer(BunCrypto.layer)("snapshot deltas", (it) => {
   // Both digests were regenerated when the identity became a Merkle tree: each node's digest covers its kind,
@@ -195,17 +265,7 @@ it.layer(BunCrypto.layer)("snapshot deltas", (it) => {
 
       // The same groups under other inode numbers, stored in another order, keep the identity.
       const document = yield* snapshotDocument(base)
-      const renumber = (ino: number) => (ino === 1 ? 1 : 1_000 - ino)
-
-      for (const node of document.nodes) {
-        node.ino = renumber(node.ino)
-
-        if (Object.hasOwn(node, "parent")) node.parent = renumber(node.parent)
-
-        for (const link of node.links ?? []) link.parent = renumber(link.parent)
-      }
-
-      document.nodes.sort((a: { ino: number }, b: { ino: number }) => a.ino - b.ino)
+      renumberNodes(document, (ino) => ino === 1 ? 1 : 1_000 - ino)
       assert.strictEqual(yield* identityOf(yield* snapshotFromDocument(document)), identities[0])
     }))
 
@@ -411,25 +471,23 @@ it.layer(BunCrypto.layer)("snapshot deltas", (it) => {
       const document = yield* snapshotDocument(base)
 
       // Renumber every inode but the root's so the nodes come in the reverse of their original order.
-      const inos = new Map<number, number>(
-        document.nodes.map((node: { ino: number }, index: number) => [node.ino, index === 0 ? 1 : 100 - index])
-      )
+      const inos = new Map(document.nodes.map((node, index) => [node.ino, index === 0 ? 1 : 100 - index]))
 
-      for (const node of document.nodes) {
-        node.ino = inos.get(node.ino)
+      renumberNodes(document, (ino) => {
+        const mapped = inos.get(ino)
+        assert.isDefined(mapped)
 
-        if (Object.hasOwn(node, "parent")) node.parent = inos.get(node.parent)
+        return mapped
+      })
 
-        for (const link of node.links ?? []) link.parent = inos.get(link.parent)
-      }
-
-      document.nodes.sort((a: { ino: number }, b: { ino: number }) => a.ino - b.ino)
       const equivalent = yield* snapshotFromDocument(document)
       const delta = yield* Vfs.diffSnapshots(base, yield* target.snapshot)
       yield* Vfs.applySnapshotDelta(equivalent, delta)
 
       const changed = structuredClone(document)
-      changed.nodes.find((node: { _tag: string }) => Predicate.isTagged("file")(node)).content.bytes = "CQ=="
+      const file = changed.nodes.find(SnapshotNode.guards.file)
+      assert.isDefined(file)
+      file.content.bytes = "CQ=="
       const error = yield* Effect.flip(Vfs.applySnapshotDelta(yield* snapshotFromDocument(changed), delta))
       assert.instanceOf(error, Vfs.VfsError)
       assert.deepStrictEqual([error.code, error.operation], ["BaseMismatch", "applySnapshotDelta"])
@@ -454,13 +512,18 @@ it.layer(BunCrypto.layer)("snapshot deltas", (it) => {
       const delta = yield* Vfs.diffSnapshots(base, base)
       const source = yield* snapshotDocument(base)
 
-      const fileIndex = source.nodes.findIndex((node: { _tag: string }) =>
-        Schema.is(FileNode)(node) && node.content.bytes === "AQ=="
+      const fileIndex = source.nodes.findIndex((node) =>
+        SnapshotNode.guards.file(node) && node.content.bytes === "AQ=="
       )
 
-      const symlinkIndex = source.nodes.findIndex((node: { _tag: string }) => Predicate.isTagged("symlink")(node))
       assert.isAbove(fileIndex, 0)
-      assert.isAbove(symlinkIndex, 0)
+
+      const fileOf = (document: typeof SnapshotDocument.Type) => {
+        const file = document.nodes[fileIndex]
+        assert(SnapshotNode.guards.file(file))
+
+        return file
+      }
 
       const cases: Array<readonly [string, Document]> = []
 
@@ -478,15 +541,17 @@ it.layer(BunCrypto.layer)("snapshot deltas", (it) => {
 
       {
         const changed = structuredClone(source)
-        changed.nodes[fileIndex].metadata.mode += 1
+        fileOf(changed).metadata.mode += 1
         cases.push(["entry metadata", changed])
       }
 
       {
         const changed = structuredClone(source)
 
-        const rawLink = changed.nodes.flatMap((node: { links?: Array<MutableLink> }) => node.links ?? [])
-          .find((link: MutableLink) => link.name === "/w==")
+        const rawLink = changed.nodes.flatMap((node) => SnapshotNode.guards.directory(node) ? [] : node.links)
+          .find((link) => link.name === "/w==")
+
+        assert.isDefined(rawLink)
 
         rawLink.name = "/g=="
         cases.push(["raw path", changed])
@@ -494,33 +559,36 @@ it.layer(BunCrypto.layer)("snapshot deltas", (it) => {
 
       {
         const changed = structuredClone(source)
-        const changedFile = changed.nodes[fileIndex]
-        changedFile._tag = "symlink"
-        changedFile.target = changedFile.content.bytes
-        delete changedFile.content
+        const { ino, links, metadata, content } = fileOf(changed)
+        changed.nodes[fileIndex] = { _tag: "symlink", ino, links, metadata, target: content.bytes }
         cases.push(["node kind", changed])
       }
 
       {
         const changed = structuredClone(source)
-        changed.nodes[fileIndex].content.bytes = "Ag=="
+        fileOf(changed).content.bytes = "Ag=="
         cases.push(["file payload", changed])
       }
 
       {
         const changed = structuredClone(source)
-        changed.nodes[symlinkIndex].target = "b3RoZXI="
+        const symlink = changed.nodes.find(SnapshotNode.guards.symlink)
+        assert.isDefined(symlink)
+        symlink.target = "b3RoZXI="
         cases.push(["symlink target", changed])
       }
 
       {
         // The file's second name moves to a copy of it, so both paths survive but no longer share an object.
         const changed = structuredClone(source)
-        const changedFile = changed.nodes[fileIndex]
-        const second = changedFile.links.findIndex((link: MutableLink) => link.name === "Yg==")
+        const changedFile = fileOf(changed)
+        const second = changedFile.links.findIndex((link) => link.name === "Yg==")
+        assert.isAtLeast(second, 0)
         const [moved] = changedFile.links.splice(second, 1)
-        const last = changed.nodes.at(-1).ino
-        changed.nodes.push({ ...structuredClone(changedFile), ino: last + 1, links: [moved] })
+        assert.isDefined(moved)
+        const last = changed.nodes.at(-1)
+        assert.isDefined(last)
+        changed.nodes.push({ ...structuredClone(changedFile), ino: last.ino + 1, links: [moved] })
         cases.push(["hard-link equivalence", changed])
       }
 
@@ -568,7 +636,9 @@ it.layer(BunCrypto.layer)("snapshot deltas", (it) => {
             .snapshot
         )
 
-        document.nodes[1].ino = ino
+        const file = document.nodes[1]
+        assert(SnapshotNode.guards.file(file))
+        file.ino = ino
 
         return yield* snapshotFromDocument(document)
       })
@@ -761,9 +831,11 @@ it.layer(BunCrypto.layer)("snapshot deltas", (it) => {
       for (const directories of [2, 40]) {
         const { base, target } = yield* edit(yield* tree(directories, 50), "/d1/f7")
         const { bytes, document } = yield* deltaDocument(yield* Vfs.diffSnapshots(base, target))
-        assert.deepStrictEqual(document.changes.map((change: { _tag: string }) => change._tag), ["Updated"])
-        assert.deepStrictEqual(document.changes[0].differences, ["content"])
-        assert.deepStrictEqual(document.changes[0].node.content, { _tag: "Inline", bytes: "CQkJ" })
+        assert.deepStrictEqual(document.changes.map((change) => change._tag), ["Updated"])
+        const [change] = document.changes
+        assert.isDefined(change)
+        assert.deepStrictEqual(change.differences, ["content"])
+        assert.deepStrictEqual(change.node?.content, { _tag: "Inline", bytes: "CQkJ" })
         sizes.push(bytes)
       }
 
@@ -778,8 +850,11 @@ it.layer(BunCrypto.layer)("snapshot deltas", (it) => {
       yield* (yield* volume.caller()).chmod("/f", 0o600)
       const delta = yield* Vfs.diffSnapshots(base, yield* volume.snapshot)
       const { document } = yield* deltaDocument(delta)
-      assert.deepStrictEqual(document.changes[0].differences, ["mode"])
-      assert.notProperty(document.changes[0].node, "content")
+      const [change] = document.changes
+      assert.isDefined(change)
+      assert.deepStrictEqual(change.differences, ["mode"])
+      assert.isDefined(change.node)
+      assert.notProperty(change.node, "content")
 
       const fs = yield* (yield* Vfs.fromSnapshot(yield* Vfs.applySnapshotDelta(base, delta))).caller()
       assert.deepStrictEqual(yield* fs.readFile("/f"), new Uint8Array(64))
@@ -819,7 +894,7 @@ it.layer(BunCrypto.layer)("snapshot deltas", (it) => {
 
       assert.deepStrictEqual(summary, [["/d/a", ["hardLinks"]], ["/x", "file"]])
       const { document } = yield* deltaDocument(delta)
-      assert.deepStrictEqual(document.changes[1].node, { _tag: "link", to: "L2QvYQ==" })
+      assert.deepStrictEqual(document.changes[1]?.node, { _tag: "link", to: "L2QvYQ==" })
 
       const fs = yield* (yield* Vfs.fromSnapshot(yield* Vfs.applySnapshotDelta(baseSnapshot, delta))).caller()
       assert.strictEqual((yield* fs.stat("/d/a")).ino, (yield* fs.stat("/x")).ino)
@@ -893,33 +968,6 @@ it.layer(BunCrypto.layer)("snapshot deltas", (it) => {
 describe("delta fixtures", () => {
   const encoder = new TextEncoder()
 
-  const decoder = new TextDecoder()
-
-  interface StoredNode {
-    _tag: string
-    metadata?: object
-    content?: { _tag: string; bytes: string }
-    target?: string
-    to?: string
-  }
-
-  interface StoredChange {
-    _tag: string
-    path: string
-    kind?: string
-    beforeKind?: string
-    afterKind?: string
-    differences?: Array<string>
-    node?: StoredNode
-  }
-
-  interface StoredDocument {
-    readonly base: string
-    readonly target: string
-    readonly version: number
-    readonly changes: ReadonlyArray<StoredChange>
-  }
-
   const snapshots = Effect.gen(function*() {
     const volume = yield* Vfs.Volume
     const caller = yield* Vfs.Caller
@@ -938,12 +986,7 @@ describe("delta fixtures", () => {
     return { ...pair, encoded }
   })
 
-  const document = (input: Uint8Array): StoredDocument => {
-    // SAFETY: The helper only reads snapshots encoded by this package in the test setup.
-    return JSON.parse(decoder.decode(input)) as StoredDocument
-  }
-
-  const singleAddition = (source: StoredDocument) => {
+  const singleAddition = (source: typeof StoredDocument.Type) => {
     assert.strictEqual(source.changes.length, 1)
     const [added] = source.changes
     assert.isDefined(added)
@@ -986,7 +1029,7 @@ describe("delta fixtures", () => {
     it.effect("should reject malformed UTF-8, JSON, unknown fields, and unsupported versions when wire text or version is invalid", () =>
       Effect.gen(function*() {
         const { encoded } = yield* encodedDelta
-        const source = document(encoded)
+        const source = readDelta(encoded)
 
         const cases = [
           new Uint8Array([0xc3, 0x28]),
@@ -1004,7 +1047,7 @@ describe("delta fixtures", () => {
     it.effect("should reject noncanonical base64, invalid digests, paths, and payloads when encoded bytes or digests are noncanonical", () =>
       Effect.gen(function*() {
         const { encoded } = yield* encodedDelta
-        const source = document(encoded)
+        const source = readDelta(encoded)
         const added = singleAddition(source)
         const node = added.node
 
@@ -1070,7 +1113,7 @@ describe("delta fixtures", () => {
         yield* caller.chmod("/f", 0o600)
         const target = yield* volume.snapshot
         const encoded = yield* Schema.encodeEffect(Vfs.SnapshotDeltaFromBytes())(yield* Vfs.diffSnapshots(base, target))
-        const source = document(encoded)
+        const source = readDelta(encoded)
         const updated = source.changes.find(Predicate.isTagged("Updated"))
         assert.isDefined(updated)
         const differences = updated.differences
@@ -1095,7 +1138,7 @@ describe("delta fixtures", () => {
     it.effect("should reject unordered, duplicate, and semantically inconsistent summaries when summaries are duplicated or inconsistent", () =>
       Effect.gen(function*() {
         const { base, encoded } = yield* encodedDelta
-        const source = document(encoded)
+        const source = readDelta(encoded)
         const added = singleAddition(source)
         assert.isDefined(yield* reject(encodeDocument({ ...source, changes: [added, added] })))
         assert.isDefined(
@@ -1125,7 +1168,7 @@ describe("delta fixtures", () => {
     it.effect("should accept a semantically identical summary with reordered object keys when summary object keys are reordered", () =>
       Effect.gen(function*() {
         const { base, encoded } = yield* encodedDelta
-        const source = document(encoded)
+        const source = readDelta(encoded)
         const change = singleAddition(source)
         const reordered = Object.fromEntries(Object.entries(change).reverse())
 
@@ -1139,7 +1182,7 @@ describe("delta fixtures", () => {
     it.effect("should accept exact codec boundaries and reject smaller budgets when input reaches the boundary", () =>
       Effect.gen(function*() {
         const { encoded } = yield* encodedDelta
-        const source = document(encoded)
+        const source = readDelta(encoded)
         // Both digests, the path `/f` and its three payload bytes.
         const decodedBytes = 32 + 32 + 2 + 3
 
@@ -1250,7 +1293,7 @@ describe("delta fixtures", () => {
         })
 
         const delta = yield* Vfs.diffSnapshots(empty, yield* linked.snapshot)
-        const source = document(yield* Schema.encodeEffect(Vfs.SnapshotDeltaFromBytes())(delta))
+        const source = readDelta(yield* Schema.encodeEffect(Vfs.SnapshotDeltaFromBytes())(delta))
         const link = source.changes.find((change) => change.node?._tag === "link")
         assert.deepStrictEqual(link?.node, { _tag: "link", to: "L2E=" })
 
@@ -1288,7 +1331,7 @@ describe("delta fixtures", () => {
         })).snapshot
 
         const encoded = yield* Schema.encodeEffect(Vfs.SnapshotDeltaFromBytes())(yield* Vfs.diffSnapshots(base, target))
-        const source = document(encoded)
+        const source = readDelta(encoded)
         const [updated, added] = source.changes
         assert.isDefined(updated)
         assert.isDefined(added)
@@ -1303,7 +1346,7 @@ describe("delta fixtures", () => {
         const file = { _tag: "file", metadata: added.node.metadata, content: { _tag: "Inline", bytes: "BA==" } }
 
         // A change the base does not bear out names itself; only a target identity the changes miss names `changes`.
-        const cases: ReadonlyArray<readonly [string, ReadonlyArray<StoredChange>, string]> = [
+        const cases: ReadonlyArray<readonly [string, ReadonlyArray<typeof StoredChange.Type>, string]> = [
           ["forged differences", [{ ...updated, differences: ["content"] }, added], "changes.0.differences"],
           [
             "addition at an existing path",
@@ -1370,7 +1413,7 @@ describe("delta fixtures", () => {
         for (const [label, baseEntries, targetEntries, change] of cases) {
           const base = yield* snapshotOf(baseEntries)
 
-          const source = document(
+          const source = readDelta(
             yield* Schema.encodeEffect(Vfs.SnapshotDeltaFromBytes())(
               yield* Vfs.diffSnapshots(base, yield* snapshotOf(targetEntries))
             )
