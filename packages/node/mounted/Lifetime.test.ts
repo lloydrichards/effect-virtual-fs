@@ -6,7 +6,9 @@ import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
+import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
+import assert from "node:assert/strict"
 import { once } from "node:events"
 import * as fs from "node:fs"
 import * as fsp from "node:fs/promises"
@@ -17,7 +19,12 @@ import { afterEach, beforeEach, expect, it } from "vitest"
 import { mount, type Mounted } from "./fixture.js"
 
 // Only the ownership worker exposes this pinned Node API; production code never imports it.
-const registry: { getVirtualFd(fd: number): object | undefined } = createRequire(import.meta.url)("internal/vfs/fd")
+const isRegistry = (value: unknown): value is { getVirtualFd(fd: number): object | undefined } =>
+  Predicate.hasProperty(value, "getVirtualFd") && Predicate.isFunction(value.getVirtualFd)
+
+const registry: unknown = createRequire(import.meta.url)("internal/vfs/fd")
+
+assert.ok(isRegistry(registry), "Node must expose the virtual descriptor registry")
 
 let sibling: Mounted | undefined
 
@@ -62,7 +69,7 @@ it.each(["success", "failure", "interruption"] as const)(
       descriptors.push(handle.fd)
       const reading = m.ownStream(fs.createReadStream(m.path("/file")))
       stream = reading
-      const [opened]: ReadonlyArray<unknown> = yield* Effect.promise(() => once(reading, "open"))
+      const [opened] = yield* Effect.promise<ReadonlyArray<unknown>>(() => once(reading, "open"))
 
       const streamFd = yield* Schema.decodeUnknownEffect(Schema.Natural)(opened)
       descriptors.push(streamFd)
