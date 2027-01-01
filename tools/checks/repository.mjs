@@ -1,3 +1,5 @@
+/// <reference types="bun" />
+
 import { access, readFile } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -18,6 +20,14 @@ const nfs = "@effect-vfs/nfs"
 
 const node = "@effect-vfs/node"
 
+/** @import { DiscoveredWorkspace, RepositoryPolicy } from "./repository.mjs" */
+
+/**
+ * @param {RepositoryPolicy["runtime"]} runtime
+ * @param {ReadonlyArray<string>} allowedDependencies
+ * @param {RepositoryPolicy["tests"]} tests
+ * @returns {RepositoryPolicy}
+ */
 const library = (runtime, allowedDependencies, tests) => ({
   kind: "library",
   runtime,
@@ -27,6 +37,7 @@ const library = (runtime, allowedDependencies, tests) => ({
   allowedDependencies: [...allowedDependencies, config]
 })
 
+/** @type {typeof library} */
 const application = (runtime, allowedDependencies, tests) => ({
   kind: "application",
   runtime,
@@ -37,6 +48,7 @@ const application = (runtime, allowedDependencies, tests) => ({
 })
 
 // Manifests discover packages and exports. This registry records only policy choices.
+/** @type {Readonly<Record<string, RepositoryPolicy>>} */
 export const policies = {
   "packages/config-typescript": {
     kind: "configuration",
@@ -88,6 +100,10 @@ export const sharedTestProjects = Object.entries(policies).flatMap(([directory, 
   return name ? [{ directory, name }] : []
 })
 
+/**
+ * @param {ReadonlyArray<DiscoveredWorkspace>} workspaces
+ * @param {Array<string>} errors
+ */
 function validateTestQualification(workspaces, errors) {
   const shared = new Set()
 
@@ -119,8 +135,37 @@ function validateTestQualification(workspaces, errors) {
   }
 }
 
+/** @param {string} filename */
+async function readManifest(filename) {
+  /** @type {unknown} */
+  const value = JSON.parse(await readFile(filename, "utf8"))
+
+  return value
+}
+
 export async function discoverWorkspaces(directory = root, registry = policies) {
-  const manifest = JSON.parse(await readFile(path.join(directory, "package.json"), "utf8"))
+  // The daily publish guard imports policy on a clean checkout before dependencies are installed.
+  const Schema = await import("effect/Schema")
+
+  const isRootManifest = Schema.is(Schema.Struct({ workspaces: Schema.Array(Schema.String) }))
+
+  const strings = Schema.optionalKey(Schema.Record(Schema.String, Schema.String))
+
+  // Preserve the original object. publicEntries checks the full exports map, including extra conditions.
+  const isWorkspaceManifest = Schema.is(Schema.Struct({
+    name: Schema.String,
+    private: Schema.optionalKey(Schema.Boolean),
+    scripts: strings,
+    dependencies: strings,
+    devDependencies: strings,
+    peerDependencies: strings
+  }))
+
+  const manifest = await readManifest(path.join(directory, "package.json"))
+
+  if (!isRootManifest(manifest)) throw new Error("Expected a workspace pattern list in package.json")
+
+  /** @type {Set<string>} */
   const found = new Set()
 
   for (const pattern of manifest.workspaces) {
@@ -130,14 +175,23 @@ export async function discoverWorkspaces(directory = root, registry = policies) 
   }
 
   return Promise.all(
-    [...found].sort((a, b) => a.localeCompare(b)).map(async (workspace) => ({
-      directory: workspace,
-      manifest: JSON.parse(await readFile(path.join(directory, workspace, "package.json"), "utf8")),
-      policy: registry[workspace]
-    }))
+    [...found].sort((a, b) => a.localeCompare(b)).map(async (workspace) => {
+      const manifest = await readManifest(path.join(directory, workspace, "package.json"))
+
+      if (!isWorkspaceManifest(manifest)) {
+        if (!Schema.is(Schema.Struct({ name: Schema.String }))(manifest)) {
+          throw new Error(workspace + ": missing workspace package name")
+        }
+
+        throw new Error(workspace + ": invalid workspace package manifest")
+      }
+
+      return { directory: workspace, manifest, policy: registry[workspace] }
+    })
   )
 }
 
+/** @param {Pick<DiscoveredWorkspace, "directory" | "manifest">} workspace */
 export function publicEntries(workspace) {
   const entries = workspace.manifest.exports
 
@@ -158,7 +212,8 @@ export function publicEntries(workspace) {
       )
 
     if (
-      typeof target !== "object" || Array.isArray(target) || typeof target.types !== "string" ||
+      typeof target !== "object" || Array.isArray(target) || !("types" in target) || !("import" in target) ||
+      typeof target.types !== "string" ||
       typeof target.import !== "string"
     ) {
       throw unsupported()
@@ -183,8 +238,10 @@ export function publicEntries(workspace) {
   })
 }
 
+/** @param {ReadonlyArray<DiscoveredWorkspace>} [workspaces] */
 export async function validateInventory(workspaces, directory = root, registry = policies) {
   workspaces ??= await discoverWorkspaces(directory, registry)
+  /** @type {Array<string>} */
   const errors = []
   const directories = new Set(workspaces.map((workspace) => workspace.directory))
   const names = new Set(workspaces.map((workspace) => workspace.manifest.name))
@@ -218,10 +275,12 @@ export async function validateInventory(workspaces, directory = root, registry =
       errors.push(`${prefix}: invalid runtime policy`)
     }
 
-    for (const [field, enabled] of [["effects", true], ["documentation", "public"]]) {
-      if (policy[field] !== enabled && !policy[field]?.reason?.trim()) {
-        errors.push(`${prefix}: ${field} needs an explicit policy or exclusion reason`)
-      }
+    if (policy.effects !== true && !policy.effects?.reason?.trim()) {
+      errors.push(`${prefix}: effects needs an explicit policy or exclusion reason`)
+    }
+
+    if (policy.documentation !== "public" && !policy.documentation?.reason?.trim()) {
+      errors.push(`${prefix}: documentation needs an explicit policy or exclusion reason`)
     }
 
     if (manifest.private !== true && policy.kind !== "library") {
@@ -234,7 +293,9 @@ export async function validateInventory(workspaces, directory = root, registry =
     }
 
     for (const dependency of policy.allowedDependencies) {
-      if (!names.has(dependency)) errors.push(`${prefix}: policy names unknown workspace ${dependency}`)
+      if (typeof dependency !== "string" || !names.has(dependency)) {
+        errors.push(`${prefix}: policy names unknown workspace ${dependency}`)
+      }
     }
 
     for (
@@ -279,7 +340,7 @@ export async function validateInventory(workspaces, directory = root, registry =
 
 if (import.meta.main) {
   const workspaces = await validateInventory()
-  const published = workspaces.filter((workspace) => workspace.policy.kind === "library")
+  const published = workspaces.filter((workspace) => workspace.policy?.kind === "library")
   console.log(
     `Repository policy covers ${workspaces.length} workspaces and ${
       published.reduce((sum, workspace) => sum + publicEntries(workspace).length, 0)
