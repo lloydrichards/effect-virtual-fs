@@ -11,6 +11,15 @@ import { checkBoundaries, cycles, forbiddenImport, imports } from "../boundaries
  */
 const workspace = (name, allowedDependencies = []) => ({ manifest: { name }, policy: { allowedDependencies } })
 
+/**
+ * @param {string | undefined} message
+ * @param {RegExp} pattern
+ */
+function assertViolation(message, pattern) {
+  assert.ok(message, "Expected a forbidden import")
+  assert.match(message, pattern)
+}
+
 await test("should omit runtime edges when imports and reexports are type-only", () => {
   assert.deepEqual(
     imports(`
@@ -60,9 +69,9 @@ await test("should reject adapter coupling when imports bypass the package direc
   const memory = workspace("@effect-vfs/memory", ["@effect-vfs/core"])
   const core = workspace("@effect-vfs/core", ["@effect-vfs/effect-preview"])
   assert.equal(forbiddenImport(memory, core, "@effect-vfs/core/Caller"), undefined)
-  assert.match(forbiddenImport(memory, workspace("@effect-vfs/node"), "@effect-vfs/node"), /may not depend/)
-  assert.match(forbiddenImport(memory, core, "@effect-vfs/core/internal/model"), /internal imports/)
-  assert.match(forbiddenImport(memory, core, "../../core/src/Caller.js"), /relative imports/)
+  assertViolation(forbiddenImport(memory, workspace("@effect-vfs/node"), "@effect-vfs/node"), /may not depend/)
+  assertViolation(forbiddenImport(memory, core, "@effect-vfs/core/internal/model"), /internal imports/)
+  assertViolation(forbiddenImport(memory, core, "../../core/src/Caller.js"), /relative imports/)
 })
 
 await test("should allow private preview integration when the importer is core", () => {
@@ -75,7 +84,7 @@ await test("should allow private preview integration when the importer is core",
     ),
     undefined
   )
-  assert.match(
+  assertViolation(
     forbiddenImport(
       workspace("@effect-vfs/memory", [preview.manifest.name]),
       preview,
@@ -89,10 +98,10 @@ await test("should reject engine imports when they require host services or priv
   const core = workspace("@effect-vfs/core")
 
   for (const specifier of ["node:fs", "bun:sqlite", "@effect/platform-node/NodeFileSystem"]) {
-    assert.match(forbiddenImport(core, undefined, specifier), /runtime neutral/)
+    assertViolation(forbiddenImport(core, undefined, specifier), /runtime neutral/)
   }
 
-  assert.match(forbiddenImport(core, undefined, "effect/internal/core"), /supported package exports/)
+  assertViolation(forbiddenImport(core, undefined, "effect/internal/core"), /supported package exports/)
   assert.equal(forbiddenImport(core, undefined, "effect/Effect"), undefined)
 })
 
@@ -175,6 +184,32 @@ await test("should enforce package boundaries when the complete source graph is 
     await writeFile(a, "import { B } from \"../../b/src/index.js\"; export const A = B")
     await writeFile(b, "export const B = 1")
     await assert.rejects(checkBoundaries({ directory, workspaces: entries, quiet: true }), /relative imports/)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+await test("should check the configured source directories instead of the default roots", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "vfs-custom-boundaries-"))
+
+  try {
+    await mkdir(path.join(directory, "packages/demo/lib"), { recursive: true })
+    await writeFile(path.join(directory, "packages/demo/lib/index.ts"), "export const version = 1")
+    await mkdir(path.join(directory, "packages/demo/src"))
+    await writeFile(path.join(directory, "packages/demo/src/ignored.ts"), "export const ignored = 1")
+    await writeFile(path.join(directory, "packages/demo/src/unused.ts"), "export const unused = 2")
+
+    const result = await checkBoundaries({
+      directory,
+      quiet: true,
+      workspaces: [{
+        directory: "packages/demo",
+        manifest: { name: "@test/demo" },
+        policy: { allowedDependencies: [], sourceDirectories: ["lib"] }
+      }]
+    })
+
+    assert.deepEqual(result, { modules: 1, workspaces: 1 })
   } finally {
     await rm(directory, { recursive: true, force: true })
   }

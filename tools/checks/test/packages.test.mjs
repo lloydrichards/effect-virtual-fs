@@ -52,6 +52,23 @@ test("should reject an unclassified package when a workspace is added", async ()
   await assert.rejects(validateInventory(workspaces, directory, {}), /missing repository validation policy/)
 })
 
+test("should reject a blank name before indexing discovered workspaces", async () => {
+  const directory = await repository()
+  await writeFile(path.join(directory, "packages/example/package.json"), JSON.stringify({ name: "  " }))
+  await assert.rejects(discoverWorkspaces(directory), /packages\/example: missing workspace package name/)
+})
+
+test("should preserve unchecked exports until the public entry check rejects them", async () => {
+  const directory = await repository()
+  await writeFile(
+    path.join(directory, "packages/example/package.json"),
+    JSON.stringify({ name: "example", exports: 42 })
+  )
+  const [workspace] = await discoverWorkspaces(directory)
+  assert.ok(workspace)
+  assert.throws(() => publicEntries(workspace), /unsupported exports map/)
+})
+
 test("should reject a classified workspace without test qualification", async () => {
   const directory = await repository()
   const registry = { "packages/example": { ...policy, tests: undefined } }
