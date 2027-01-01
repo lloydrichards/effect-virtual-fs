@@ -1,3 +1,4 @@
+/// <reference types="bun" />
 import { afterEach, expect, test } from "bun:test"
 import { strict as assert } from "node:assert"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
@@ -6,6 +7,7 @@ import path from "node:path"
 import { validatePackedExports } from "../consumers.mjs"
 import { discoverWorkspaces, publicEntries, validateInventory } from "../repository.mjs"
 
+/** @type {string[]} */
 const temporary = []
 
 afterEach(async () => {
