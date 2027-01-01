@@ -1,15 +1,17 @@
+/// <reference types="bun" />
+/// <reference lib="esnext.collection" />
+
+import * as Schema from "effect/Schema"
 import { execFileSync } from "node:child_process"
-import { createRequire } from "node:module"
+import ts from "typescript-js"
 import coverage from "../oxlint/coverage.json" with { type: "json" }
 import { root } from "./repository.mjs"
 
-// Use the same compiler API as the dependency checker. Never import code from the comparison tree.
-const require = createRequire(new URL("../../packages/effect-preview/package.json", import.meta.url))
-
-const ts = require("typescript-js")
-
+// Parse policy as data with the same pinned compiler as the dependency checker.
+// Never import code from the comparison tree.
 const printer = ts.createPrinter({ removeComments: true })
 
+/** @param {ts.Node} node */
 const render = (node) => printer.printNode(ts.EmitHint.Unspecified, node, node.getSourceFile())
 
 const strict = new Set([
@@ -34,6 +36,42 @@ const strict = new Set([
   "forceConsistentCasingInFileNames"
 ])
 
+const strings = Schema.Array(Schema.String)
+
+const stringMap = Schema.Record(Schema.String, Schema.String)
+
+const isCoverage = Schema.is(Schema.Record(Schema.String, Schema.Union([Schema.Literals(["all", "audit"]), strings])))
+
+const isPackage = Schema.is(Schema.Struct({ scripts: Schema.optionalKey(stringMap) }))
+
+const isEffectPlugin = Schema.is(Schema.Struct({
+  diagnosticSeverity: Schema.optionalKey(stringMap),
+  overrides: Schema.optionalKey(Schema.Array(Schema.Unknown)),
+  allowedExperimentalApis: Schema.optionalKey(strings)
+}))
+
+const Compiler = Schema.Struct({
+  extends: Schema.optionalKey(Schema.Union([Schema.String, strings])),
+  include: Schema.optionalKey(strings),
+  files: Schema.optionalKey(strings),
+  references: Schema.optionalKey(Schema.Array(Schema.Unknown)),
+  exclude: Schema.optionalKey(strings),
+  compilerOptions: Schema.optionalKey(Schema.Struct({
+    plugins: Schema.optionalKey(Schema.Array(Schema.Struct({ name: Schema.String })))
+  }))
+})
+
+// Inspect the original object. Narrowing must preserve every compiler flag and nested override.
+const isCompiler = Schema.is(Compiler)
+
+/** @type {Array<"include" | "files" | "references">} */
+const inputs = ["include", "files", "references"]
+
+/**
+ * @param {typeof Compiler.Type} config
+ * @param {Set<string>} required
+ * @param {Set<string>} exceptions
+ */
 function compiler(config, required, exceptions) {
   const options = config.compilerOptions ?? {}
 
@@ -47,7 +85,7 @@ function compiler(config, required, exceptions) {
 
   if (config.extends) required.add("extends " + JSON.stringify(config.extends))
 
-  for (const key of ["include", "files", "references"]) {
+  for (const key of inputs) {
     for (const entry of config[key] ?? []) required.add(key + " " + JSON.stringify(entry))
   }
 
@@ -55,6 +93,8 @@ function compiler(config, required, exceptions) {
 
   for (const plugin of options.plugins ?? []) {
     if (plugin.name !== "@effect/language-service") continue
+
+    if (!isEffectPlugin(plugin)) throw new Error("Invalid Effect plugin policy")
     required.add(plugin.name)
 
     for (const [name, value] of Object.entries(plugin.diagnosticSeverity ?? {})) {
@@ -68,13 +108,23 @@ function compiler(config, required, exceptions) {
   }
 }
 
+/**
+ * @param {string} file
+ * @param {string} source
+ * @param {Set<string>} required
+ * @param {Set<string>} exceptions
+ */
 function jsonPolicy(file, source, required, exceptions) {
   if (!source) return
-  const { config, error } = ts.parseConfigFileTextToJson(file, source)
+  const parsed = ts.parseConfigFileTextToJson(file, source)
+  /** @type {unknown} */
+  const config = parsed.config
 
-  if (error || !config) throw new Error("Invalid policy " + file)
+  if (parsed.error) throw new Error("Invalid policy " + file)
 
   if (file === "tools/oxlint/coverage.json") {
+    if (!isCoverage(config)) throw new Error("Invalid policy " + file)
+
     for (const [id, scope] of Object.entries(config)) {
       if (scope === "audit") continue
       required.add("enforce " + id)
@@ -83,26 +133,55 @@ function jsonPolicy(file, source, required, exceptions) {
       else for (const area of scope) required.add("area " + id + " " + area)
     }
   } else if (file.endsWith("package.json")) {
+    if (!isPackage(config)) throw new Error("Invalid policy " + file)
+
     for (const [name, script] of Object.entries(config.scripts ?? {})) {
       if (!/^(?:check|validate|lint|type-check|test|docs:check|format:check|prepare)(?:$|:)/.test(name)) continue
 
       for (const command of script.split("&&")) required.add(name + " " + command.trim())
     }
-  } else compiler(config, required, exceptions)
+  } else {
+    if (!isCompiler(config)) throw new Error("Invalid policy " + file)
+    compiler(config, required, exceptions)
+  }
 }
 
+/** @param {ts.Node | undefined} node */
+const literalText = (node) => node && "text" in node && typeof node.text === "string" ? node.text : ""
+
+/**
+ * @param {ts.ObjectLiteralExpression} object
+ * @param {string} key
+ */
+function initializer(object, key) {
+  for (const item of object.properties) {
+    if (ts.isPropertyAssignment(item) && literalText(item.name) === key) return item.initializer
+  }
+}
+
+/** @typedef {Map<string, Array<Set<string>>>} ProtectedFiles */
+
+/**
+ * @param {ts.SourceFile} tree
+ * @param {Set<string>} required
+ * @param {Set<string>} exceptions
+ * @param {ProtectedFiles} protectedFiles
+ * @param {Readonly<Record<string, unknown>>} promoted
+ */
 function oxlint(tree, required, exceptions, protectedFiles, promoted) {
+  /** @param {ts.Expression} node */
   const entries = (node) => ts.isArrayLiteralExpression(node) ? node.elements : [node]
 
+  /** @param {ts.Node} node */
   function visit(node) {
     if (ts.isPropertyAssignment(node)) {
-      const key = node.name.text
+      const key = literalText(node.name)
       const value = node.initializer
 
       if (["rules", "options", "categories"].includes(key)) {
-        const files = node.parent.properties.find((p) => p.name?.text === "files")?.initializer
+        const files = initializer(node.parent, "files")
         const scope = files ? render(files) : key
-        const excluded = node.parent.properties.find((p) => p.name?.text === "excludeFiles")?.initializer
+        const excluded = initializer(node.parent, "excludeFiles")
 
         if (!ts.isObjectLiteralExpression(value)) throw new Error("Expected literal " + key)
 
@@ -113,7 +192,7 @@ function oxlint(tree, required, exceptions, protectedFiles, promoted) {
             }
           }
 
-          const severity = property.initializer && entries(property.initializer)[0]?.text
+          const severity = ts.isPropertyAssignment(property) ? literalText(entries(property.initializer)[0]) : ""
           const target = ["off", "warn", "0", "1"].includes(severity) ? exceptions : required
           const declaration = scope + " " + render(property)
           target.add(declaration)
@@ -147,12 +226,23 @@ function oxlint(tree, required, exceptions, protectedFiles, promoted) {
   visit(tree)
 }
 
+const isDirective = Schema.is(Schema.Struct({ end: Schema.Int }))
+
 // Read actual comment trivia. A string containing a fixture directive is not a suppression.
+/**
+ * @param {ts.SourceFile} tree
+ * @param {Set<string>} exceptions
+ */
 function directives(tree, exceptions) {
   const seen = new Set()
   const lines = tree.text.split(/\r?\n/)
+  /** @type {Map<string, number>} */
   const totals = new Map()
 
+  /**
+   * @param {number} start
+   * @param {number} end
+   */
   function comment(start, end) {
     if (seen.has(start)) return
     seen.add(start)
@@ -169,7 +259,19 @@ function directives(tree, exceptions) {
     if (!match) return
     const directive = match[0]
 
-    if (directive === "@ts-nocheck" && tree.checkJsDirective?.end !== end) return
+    if (directive === "@ts-nocheck") {
+      if (!("checkJsDirective" in tree)) throw new Error("Missing TypeScript directive metadata")
+      const check = tree.checkJsDirective
+
+      if (check === undefined) return
+
+      if (!isDirective(check)) {
+        throw new Error("Invalid TypeScript directive metadata")
+      }
+
+      if (check.end !== end) return
+    }
+
     const [targets, reason] = text.slice(directive.length).trim().split(/\s+--\s+/, 2)
     const negative = directive === "@ts-expect-error"
 
@@ -190,6 +292,7 @@ function directives(tree, exceptions) {
     exceptions.add("unexplained suppression " + key + " #" + count)
   }
 
+  /** @param {ts.Node} node */
   const visit = (node) => {
     ts.forEachLeadingCommentRange(tree.text, node.pos, comment)
     ts.forEachTrailingCommentRange(tree.text, node.end, comment)
@@ -199,9 +302,17 @@ function directives(tree, exceptions) {
   visit(tree)
 }
 
+/**
+ * @param {string} file
+ * @param {string} source
+ * @param {Readonly<Record<string, unknown>>} promoted
+ */
 function policy(file, source, promoted = {}) {
+  /** @type {Set<string>} */
   const required = new Set()
+  /** @type {Set<string>} */
   const exceptions = new Set()
+  /** @type {ProtectedFiles} */
   const protectedFiles = new Map()
 
   if (file.endsWith(".json")) jsonPolicy(file, source, required, exceptions)
@@ -213,13 +324,17 @@ function policy(file, source, promoted = {}) {
     const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
 
     if (file === "oxlint.config.ts") {
-      if (tree.parseDiagnostics.length) throw new Error("Cannot read Oxlint config")
+      if (!("parseDiagnostics" in tree) || !Array.isArray(tree.parseDiagnostics) || tree.parseDiagnostics.length) {
+        throw new Error("Cannot read Oxlint config")
+      }
+
       oxlint(tree, required, exceptions, protectedFiles, promoted)
     }
 
     if (file === "tools/checks/validate.mjs") {
+      /** @param {ts.Node} node */
       const visit = (node) => {
-        if (ts.isPropertyAssignment(node) && node.name.text === "command") {
+        if (ts.isPropertyAssignment(node) && literalText(node.name) === "command") {
           required.add("phase " + render(node.initializer))
         }
 
@@ -235,6 +350,12 @@ function policy(file, source, promoted = {}) {
   return { required, exceptions, protectedFiles }
 }
 
+/**
+ * @param {string} file
+ * @param {string} before
+ * @param {string} after
+ * @param {Readonly<Record<string, unknown>>} promoted
+ */
 export function regressions(file, before, after, promoted = {}) {
   const base = policy(file, before)
   const head = policy(file, after, promoted)
@@ -265,6 +386,7 @@ export function regressions(file, before, after, promoted = {}) {
 }
 
 if (import.meta.main) {
+  /** @param {...string} args */
   const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" })
   const base = git("merge-base", "--", Bun.env.ANTI_SLOP_BASE || "HEAD", "HEAD").trim()
   const previous = new Set(git("ls-tree", "-rz", "--name-only", base).split("\0"))
